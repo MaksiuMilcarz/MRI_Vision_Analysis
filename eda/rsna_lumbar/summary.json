@@ -1,0 +1,40 @@
+{
+  "dataset": "rsna_2024_lumbar_spine_dicom",
+  "original": {
+    "studies": 1975,
+    "series": 6294,
+    "slices": 147218,
+    "tri_view_pct": 99.85,
+    "pct_normal": 77.36,
+    "pct_moderate": 16.31,
+    "pct_severe": 6.33,
+    "multistack_axial_pct": 66.92,
+    "median_anisotropy": 8.45,
+    "monochrome1_series": 0
+  },
+  "curated": {
+    "studies": 800,
+    "dropped": 1175,
+    "pct_severe": 8.78,
+    "pct_moderate": 18.75,
+    "splits": {
+      "train": 560,
+      "val": 120,
+      "test": 120
+    },
+    "buckets": {
+      "severe_multilevel": 280,
+      "severe_focal": 160,
+      "moderate_hard_multilevel": 140,
+      "clean_normal_control": 120,
+      "moderate_borderline": 100
+    },
+    "gb_before": 32.877,
+    "gb_after": 12.633,
+    "leakage_free": true
+  },
+  "artifacts": {
+    "report": "eda/rsna_lumbar/report.md",
+    "figures_count": 7
+  }
+}

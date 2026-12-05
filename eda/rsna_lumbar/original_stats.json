@@ -1,0 +1,51 @@
+{
+  "num_studies": 1975,
+  "num_series": 6294,
+  "total_dicom_slices": 147218,
+  "curated_num_series": 2542,
+  "curated_total_slices": 58899,
+  "overall_pct_normal": 77.36,
+  "overall_pct_moderate": 16.31,
+  "overall_pct_severe": 6.33,
+  "overall_pct_missing": 1.16,
+  "curated_overall_pct_normal": 72.48,
+  "curated_overall_pct_moderate": 18.75,
+  "curated_overall_pct_severe": 8.78,
+  "view_completeness": {
+    "complete_tri_view_studies": 1972,
+    "complete_tri_view_pct": 99.85,
+    "duplicate_view_studies": 340,
+    "series_description_counts": {
+      "Axial T2": 2340,
+      "Sagittal T1": 1980,
+      "Sagittal T2/STIR": 1974
+    }
+  },
+  "coordinate_audit": {
+    "total_coordinates": 48692,
+    "studies_with_coords": 1974,
+    "out_of_bounds_coords": 0,
+    "corner_zero_outliers": 13,
+    "sagittal_instance_lr_reversal_pct": 35.85
+  },
+  "dicom_forensics": {
+    "total_axial_series": 2340,
+    "multistack_axial_series": 1566,
+    "multistack_axial_pct": 66.92,
+    "max_substacks_observed": 8,
+    "max_oblique_angle_deg": 44.89,
+    "median_inplane_mm": 0.5208,
+    "median_slice_spacing_mm": 4.4,
+    "median_anisotropy_ratio": 8.45,
+    "monochrome1_series_count": 0,
+    "missing_spatial_series": 0,
+    "non_uniform_spacing_series": 688,
+    "error_series": 0,
+    "few_slice_series": 0,
+    "p99_min": 120.0,
+    "p99_median": 708.5,
+    "p99_max": 9086.0,
+    "median_snr": 53.66,
+    "total_phi_tags_stripped_across_series": 22324
+  }
+}

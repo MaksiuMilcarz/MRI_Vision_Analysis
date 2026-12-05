@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mri-analysis"
+version = "0.1.0"
+description = "PHI-safe clinical lumbar MRI DICOM core, verification, full EDA, curation, and dual diagnostic dashboards."
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "pyarrow>=15.0",
+    "scipy>=1.13",
+    "pydicom>=2.4",
+    "pylibjpeg>=2.0",
+    "pylibjpeg-libjpeg>=2.1",
+    "pylibjpeg-openjpeg>=2.2",
+    "pylibjpeg-rle>=2.0",
+    "python-gdcm>=3.0; platform_system != 'Darwin' or platform_machine != 'arm64'",
+    "Pillow>=10.0",
+    "matplotlib>=3.8",
+    "seaborn>=0.13",
+    "plotly>=5.20",
+    "streamlit>=1.36",
+    "scikit-learn>=1.4",
+    "kaggle>=1.6",
+    "six>=1.16",
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.4",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*", "eda*", "app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"eda/rsna_lumbar/plots.py" = ["E402"]

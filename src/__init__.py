@@ -1,0 +1,1 @@
+"""MRIanalysis core source package."""
