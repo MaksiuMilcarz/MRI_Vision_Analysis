@@ -26,11 +26,14 @@ MRIanalysis/
 │       ├── summary.json             # <=2 KB machine-readable digest
 │       └── report.md                # Full data findings & curation report
 ├── app/
-│   ├── Home.py                      # Streamlit entry point
-│   ├── components/viewer_utils.py   # Radiology windowing, mm-scaled plots, 3D intersecting planes
+│   ├── Home.py                         # Streamlit entry point + plain-English anatomy guide
+│   ├── components/
+│   │   ├── viewer_utils.py             # Radiology windowing, mm plots, zoom spotlight, filmstrip, 3D
+│   │   └── diagnosis_panel.py          # Shared plain-English diagnosis & issue spotlight widget
 │   └── pages/
-│       ├── 1_Dataset_EDA.py         # Dashboard 1: Original vs. Curated EDA & DICOM Physics
-│       └── 2_Study_Inspector.py     # Dashboard 2: Tri-planar PACS inspector + personal DICOM mode
+│       ├── 1_Dataset_EDA.py            # Dashboard 1: Original vs Curated EDA, ML weight simulator & explorer
+│       ├── 2_Study_Inspector.py        # Dashboard 2: Tri-planar PACS, Diagnosis tab, Blind Quiz & personal MRI
+│       └── 3_Case_Study_Diagnosis.py   # Dashboard 3: 10 pre-prepared clinical case studies & spotlight diagnosis
 ├── tests/
 │   ├── test_dicom_invariants.py     # Synthetic 3D phantom invariants (< 1e-3 mm RAS, oblique, PHI)
 │   └── test_curation_and_eda.py     # Quality gating, zero-leakage splits & viewer tests

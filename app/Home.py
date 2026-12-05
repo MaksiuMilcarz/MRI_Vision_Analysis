@@ -1,11 +1,18 @@
-"""MRIanalysis — Clinical Lumbar MRI Data Core & Dual Diagnostic Dashboards."""
+"""MRIanalysis — Clinical Lumbar MRI Data Core, Case Studies & Dual Diagnostic Dashboards."""
 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
 import streamlit as st
+
+from src.core.diagnosis import CONDITION_INFO, LEVEL_INFO
 
 st.set_page_config(
     page_title="MRIanalysis — Lumbar MRI Core & Dashboards",
@@ -13,13 +20,13 @@ st.set_page_config(
     layout="wide",
 )
 
-st.title("🩻 MRIanalysis — Clinical Lumbar MRI Data Core & Dashboards")
+st.title("🩻 MRIanalysis — Clinical Lumbar MRI Core & Diagnostic Dashboards")
 st.caption(
     "Format-pure DICOM ingestion • Exact 3D RAS geometry • PHI-redacted by design • "
-    "RSNA 2024 Full EDA + ML Curation + Personal MRI Drop-In Ready"
+    "RSNA 2024 Full EDA + 10 Pre-Prepared Clinical Case Studies + Personal MRI Drop-In Ready"
 )
 
-summary_path = Path("eda/rsna_lumbar/summary.json")
+summary_path = _REPO_ROOT / "eda/rsna_lumbar/summary.json"
 if summary_path.is_file():
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     orig = summary["original"]
@@ -29,35 +36,88 @@ if summary_path.is_file():
     c1.metric("Original Studies Audited", f"{orig['studies']:,}", f"{orig['slices']:,} DICOM slices")
     c2.metric("Curated ML-Ready Studies", f"{cur['studies']:,}", f"-{cur['dropped']:,} pruned")
     c3.metric("Severe Target Boost", f"{cur['pct_severe']:.2f}%", f"+{cur['pct_severe'] - orig['pct_severe']:.2f} pp vs orig")
-    c4.metric("Oblique Multi-Stack Axials", f"{orig['multistack_axial_pct']:.1f}%", f"anisotropy {orig['median_anisotropy']:.1f}x")
+    c4.metric("Oblique Multi-Stack Axials", f"{orig['multistack_axial_pct']:.1f}%", f"anisotropy {orig['median_anisotropy']:.1f}×")
     c5.metric("Disk Footprint (DICOM)", f"{cur['gb_after']:.2f} GiB", f"from {cur['gb_before']:.2f} GiB")
 else:
     st.warning("EDA artifacts not generated yet. Run `make eda` after dataset download completes.")
 
 st.divider()
 
-col_l, col_r = st.columns(2)
-with col_l:
-    st.subheader("📊 Dashboard 1 — Dataset & EDA Intelligence")
+col1, col2, col3 = st.columns(3)
+with col1:
+    st.subheader("📊 1. Dataset & EDA Intelligence")
     st.markdown(
         """
-        - **Original Full Dataset Tab (100% preserved pre-curation):** 25-target imbalance heatmaps, ML class weights, co-occurrence & Left/Right laterality, spatial annotation clouds, and anatomical slice-depth proof.
-        - **DICOM Physics & Hardware Forensics:** 3D voxel anisotropy, multi-stack oblique axial slab breakdown, resolution treemap, `MONOCHROME1` / transfer syntax audit, and cross-scanner SNR vs. gain drift.
-        - **Curated ML-Ready & Rejection Funnel Tab:** Before-vs-after balancing gain, exact drop reasons, zero-leakage `train/val/test` verification, and visual galleries of kept & dropped studies.
+        - **Original Full Dataset Tab (100% preserved):** 25-target imbalance heatmaps, interactive ML loss-weight simulator, co-occurrence, bilateral vs. unilateral asymmetry, and slice-depth forensics.
+        - **DICOM Physics Forensics:** 3D anisotropy, `66.9%` multi-stack oblique axial slabs, resolution treemap, and scanner gain drift vs. SNR.
+        - **Curated ML-Ready & Cohort Finder:** Before-vs-after balancing lift, zero-leakage splits, and interactive study filter.
         """
     )
     st.page_link("pages/1_Dataset_EDA.py", label="Open Dataset & EDA Dashboard →", icon="📊")
 
-with col_r:
-    st.subheader("🔬 Dashboard 2 — Single-Study Clinical MRI Inspector")
+with col2:
+    st.subheader("🔬 2. Single-Study MRI Inspector")
     st.markdown(
         """
-        - **Synchronized Tri-Planar Viewer:** Sagittal T1, Sagittal T2/STIR, and Axial T2 with **oblique sub-stack switcher** and exact **3D scout reference cut lines**.
-        - **Radiology Controls & Physical Measurement:** 1-click clinical Window/Level presets, live histogram, **2-point physical ruler (`mm`)**, and **line intensity profile**.
-        - **3D Intersecting Slice Planes & Blind Review Mode:** Rotate live sagittal + angled axial slices in true RAS `mm`, test yourself in Blind Mode, or **point at your own local DICOM folder** (`data/private/my_mri/`).
+        - **Synchronized Tri-Planar Viewer:** Sagittal T1, Sagittal T2/STIR, and Axial T2 with oblique sub-stack switcher, 3D scout lines, and **5-slice cine filmstrip**.
+        - **Interactive Diagnosis & Tools:** Built-in **Diagnosis Spotlight tab**, physical **`mm` ruler + line intensity profile**, **3D intersecting planes**, and **Blind Mode Quiz**!
+        - **Personal MRI Ready:** Point at your own DICOM folder (`data/private/my_mri/`).
         """
     )
     st.page_link("pages/2_Study_Inspector.py", label="Open Single-Study Inspector →", icon="🔬")
+
+with col3:
+    st.subheader("🩺 3. 10 Case Studies & Diagnosis")
+    st.markdown(
+        """
+        - **10 Pre-Prepared Clinical Cases:** Healthy Normal, Focal Severe Canal, Multi-Level Cascade, Left & Right Radicular Foraminal, Bilateral Subarticular, Rare Upper Lumbar, Borderline Moderate, Multi-Level Moderate, and 8-Slab Oblique 3D!
+        - **Exact Issue Highlighting:** Glowing spotlight zones + **3× Magnified Zoom Lens** + synchronized cross-plane view + **Side-by-Side Healthy Spine Comparator** + plain-English explanations!
+        """
+    )
+    st.page_link("pages/3_Case_Study_Diagnosis.py", label="Explore 10 Case Studies & Diagnosis →", icon="🩺")
+
+st.divider()
+
+# Interactive Plain-English Spine Anatomy Quick-Guide
+st.subheader("🧭 Interactive Lumbar MRI Anatomy Quick-Guide (Plain English)")
+g_tabs = st.tabs(
+    ["Central Spinal Canal", "Neural Foramina (L / R)", "Subarticular Recesses (L / R)", "Disc Levels (L1/L2 → L5/S1)"]
+)
+with g_tabs[0]:
+    info = CONDITION_INFO["spinal_canal_stenosis"]
+    st.markdown(f"**What it is:** {info['anatomy'].capitalize()}.")
+    st.markdown(f"**How to spot it on MRI:** {info['mri_cue']}")
+    st.markdown(f"**Clinical context:** {info['symptom_context']}")
+with g_tabs[1]:
+    info = CONDITION_INFO["left_neural_foraminal_narrowing"]
+    st.markdown("**What it is:** The left and right side nerve exit tunnels where spinal nerve roots leave the vertebral column.")
+    st.markdown(f"**How to spot it on MRI:** {info['mri_cue']}")
+    st.markdown(f"**Clinical context:** {info['symptom_context']}")
+with g_tabs[2]:
+    info = CONDITION_INFO["left_subarticular_stenosis"]
+    st.markdown("**What it is:** The left and right lateral pockets inside the spinal canal right before each nerve root exits.")
+    st.markdown(f"**How to spot it on MRI:** {info['mri_cue']}")
+    st.markdown(f"**Clinical context:** {info['symptom_context']}")
+with g_tabs[3]:
+    for l_info in LEVEL_INFO.values():
+        st.markdown(f"- **{l_info['label']} ({l_info['region']}):** {l_info['nerve_context']}")
+
+# Visual Preview of the 10 Pre-Prepared Case Studies
+cases_path = _REPO_ROOT / "eda/rsna_lumbar/case_studies/case_studies.json"
+if cases_path.is_file():
+    st.divider()
+    st.subheader("🗂️ 10 Pre-Prepared Diagnostic Case Studies Ready to Inspect")
+    cases = json.loads(cases_path.read_text(encoding="utf-8"))
+    cols = st.columns(5)
+    for idx, case in enumerate(cases):
+        d = case["diagnosis"]
+        badge = "🔴" if d["overall_severity"] == "Severe" else ("🟠" if d["overall_severity"] == "Moderate" else "🟢")
+        with cols[idx % 5]:
+            st.markdown(
+                f"**{badge} Case {case['case_number']} — {case['category']}**  \n"
+                f"Study `{case['study_id']}` · Sev `{d['n_severe']}` / Mod `{d['n_moderate']}`  \n"
+                f"*{case['clinical_focus']}*"
+            )
 
 st.divider()
 st.info(

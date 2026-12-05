@@ -1,4 +1,4 @@
-"""Radiology windowing, mm-scaled Plotly slice plots, 3D planes, and line intensity profiling."""
+"""Radiology windowing, mm-scaled Plotly slice plots, issue spotlights, filmstrips & 3D planes."""
 
 from __future__ import annotations
 
@@ -9,8 +9,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 from scipy.ndimage import map_coordinates
 
+from src.core.diagnosis import FindingDiagnosis
 from src.core.dicom_io import load_dicom_study
 from src.core.geometry import pixel_distance_mm, pixel_to_ras, slice_corner_grid_ras
 from src.core.schema import CanonicalStudy, CanonicalVolume
@@ -76,6 +78,11 @@ def sample_line_profile(
     return dist_axis, intensities, total_mm
 
 
+def _circle_xy(cx: float, cy: float, radius_mm: float, n_pts: int = 48) -> tuple[np.ndarray, np.ndarray]:
+    angles = np.linspace(0.0, 2.0 * np.pi, n_pts)
+    return cx + radius_mm * np.cos(angles), cy + radius_mm * np.sin(angles)
+
+
 def make_mri_slice_figure(
     vol: CanonicalVolume,
     slice_idx: int,
@@ -87,9 +94,13 @@ def make_mri_slice_figure(
     annotations_df: pd.DataFrame | None = None,
     crosshair_rc: tuple[float, float] | None = None,
     ruler_pts_rc: tuple[tuple[float, float], tuple[float, float]] | None = None,
+    spotlight_mm: tuple[float, float, float, str, str] | None = None,
     height: int = 440,
 ) -> go.Figure:
-    """Render an interactive physical-mm-scaled 2D MRI slice with clinical overlays."""
+    """Render an interactive physical-mm-scaled 2D MRI slice with clinical overlays.
+
+    `spotlight_mm` is `(cx_px, cy_px, radius_mm, hex_color, label)` to highlight a pathology zone.
+    """
     img_raw = vol.volume[slice_idx]
     img_disp = apply_window_level(img_raw, center=center, width=width, invert=invert)
     rows, cols = img_disp.shape
@@ -112,7 +123,45 @@ def make_mri_slice_figure(
         )
     )
 
-    # 3D Scout Reference Line (shows exact oblique intersection of Axial slice)
+    if spotlight_mm is not None:
+        sx_px, sy_px, rad_mm, scolor, slabel = spotlight_mm
+        cx_mm, cy_mm = sx_px * dx, sy_px * dy
+        gx, gy = _circle_xy(cx_mm, cy_mm, rad_mm)
+        ox, oy = _circle_xy(cx_mm, cy_mm, rad_mm * 1.28)
+        rgb = tuple(int(scolor.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4))
+        fig.add_trace(
+            go.Scatter(
+                x=gx,
+                y=gy,
+                mode="lines",
+                fill="toself",
+                fillcolor=f"rgba({rgb[0]}, {rgb[1]}, {rgb[2]}, 0.24)",
+                line={"color": scolor, "width": 2.4},
+                name=slabel,
+                hoverinfo="name",
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=ox,
+                y=oy,
+                mode="lines",
+                line={"color": scolor, "width": 1.3, "dash": "dot"},
+                showlegend=False,
+                hoverinfo="skip",
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=[cx_mm],
+                y=[cy_mm],
+                mode="markers",
+                marker={"size": 10, "color": scolor, "symbol": "cross-thin", "line": {"width": 2.2, "color": scolor}},
+                showlegend=False,
+                hovertemplate=f"<b>{slabel}</b><br>Center: ({cx_mm:.1f}, {cy_mm:.1f}) mm<extra></extra>",
+            )
+        )
+
     if scout_line is not None:
         (c1, r1), (c2, r2) = scout_line
         fig.add_trace(
@@ -121,12 +170,11 @@ def make_mri_slice_figure(
                 y=[r1 * dy, r2 * dy],
                 mode="lines",
                 line={"color": "#38BDF8", "width": 2.2, "dash": "dash"},
-                name="Axial Scout Cut",
+                name="3D Scout Cut",
                 hoverinfo="name",
             )
         )
 
-    # Physical 2-Point Ruler Overlay
     if ruler_pts_rc is not None:
         (r1, c1), (r2, c2) = ruler_pts_rc
         dist_mm = pixel_distance_mm((r1, c1), (r2, c2), (dy, dx))
@@ -144,7 +192,6 @@ def make_mri_slice_figure(
             )
         )
 
-    # Synchronized Physical Crosshair
     if crosshair_rc is not None:
         cr, cc = crosshair_rc
         fig.add_trace(
@@ -157,7 +204,6 @@ def make_mri_slice_figure(
             )
         )
 
-    # Radiologist Ground-Truth Pinpoints (when Blind Review Mode is OFF)
     if annotations_df is not None and not annotations_df.empty:
         for sev, color in SEVERITY_COLORS.items():
             sub = annotations_df[annotations_df["severity"] == sev]
@@ -203,6 +249,130 @@ def make_mri_slice_figure(
             "zeroline": False,
         },
         legend={"orientation": "h", "yanchor": "bottom", "y": -0.22, "x": 0.0, "font": {"size": 10}},
+    )
+    return fig
+
+
+def make_zoom_spotlight_figure(
+    vol: CanonicalVolume,
+    slice_idx: int,
+    fx: float,
+    fy: float,
+    radius_mm: float,
+    color: str,
+    label: str,
+    zoom_span_mult: float = 2.6,
+    local_contrast_boost: bool = True,
+    height: int = 440,
+) -> go.Figure:
+    """Render an interactive magnified ROI zoom-in spotlight centered on an issue."""
+    img_raw = vol.volume[slice_idx]
+    h, w = img_raw.shape
+    dy, dx = vol.spacing_mm[1], vol.spacing_mm[2]
+    half_x = max(int(round((radius_mm * zoom_span_mult) / max(dx, 1e-6))), 24)
+    half_y = max(int(round((radius_mm * zoom_span_mult) / max(dy, 1e-6))), 24)
+
+    x0, x1 = max(0, int(round(fx)) - half_x), min(w, int(round(fx)) + half_x)
+    y0, y1 = max(0, int(round(fy)) - half_y), min(h, int(round(fy)) + half_y)
+    crop = img_raw[y0:y1, x0:x1]
+
+    if local_contrast_boost:
+        c, w_val = compute_preset_window(crop, "CSF / Canal Boost")
+    else:
+        c, w_val = compute_preset_window(img_raw, "Auto (P1–P99)")
+    disp = apply_window_level(crop, c, w_val)
+
+    x_mm = np.arange(x0, x1, dtype=np.float64) * dx
+    y_mm = np.arange(y0, y1, dtype=np.float64) * dy
+    cx_mm, cy_mm = fx * dx, fy * dy
+    gx, gy = _circle_xy(cx_mm, cy_mm, radius_mm)
+    rgb = tuple(int(color.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4))
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Heatmap(
+            z=disp,
+            x=x_mm,
+            y=y_mm,
+            colorscale="Gray",
+            zmin=0.0,
+            zmax=1.0,
+            showscale=False,
+            hovertemplate="X: %{x:.1f} mm<br>Y: %{y:.1f} mm<extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=gx,
+            y=gy,
+            mode="lines",
+            fill="toself",
+            fillcolor=f"rgba({rgb[0]}, {rgb[1]}, {rgb[2]}, 0.20)",
+            line={"color": color, "width": 2.6},
+            name=f"{label} ({radius_mm:.0f} mm zone)",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=[cx_mm],
+            y=[cy_mm],
+            mode="markers",
+            marker={"size": 12, "color": color, "symbol": "cross-thin", "line": {"width": 2.4, "color": color}},
+            showlegend=False,
+        )
+    )
+    fig.update_layout(
+        **DARK_PLOT_LAYOUT,
+        title={"text": f"🔍 Magnified Spotlight — {label}", "font": {"size": 13}},
+        height=height,
+        margin={"l": 36, "r": 12, "t": 36, "b": 34},
+        xaxis={"title": "mm", "showgrid": False, "zeroline": False},
+        yaxis={
+            "title": "mm",
+            "autorange": "reversed",
+            "scaleanchor": "x",
+            "scaleratio": 1,
+            "showgrid": False,
+            "zeroline": False,
+        },
+        legend={"orientation": "h", "yanchor": "bottom", "y": -0.22, "x": 0.0, "font": {"size": 10}},
+    )
+    return fig
+
+
+def make_slice_filmstrip_figure(
+    vol: CanonicalVolume,
+    center_idx: int,
+    center: float,
+    width: float,
+    invert: bool = False,
+    n_frames: int = 5,
+    height: int = 235,
+) -> go.Figure:
+    """Render a horizontal multi-slice cine strip centered on `center_idx`."""
+    half = n_frames // 2
+    n_slices = vol.shape[0]
+    indices = [int(np.clip(center_idx + offset, 0, n_slices - 1)) for offset in range(-half, half + 1)]
+    titles = [
+        f"★ Sl #{vol.instance_numbers[i]} (Active)" if i == center_idx else f"Sl #{vol.instance_numbers[i]}"
+        for i in indices
+    ]
+
+    fig = make_subplots(rows=1, cols=len(indices), subplot_titles=titles, horizontal_spacing=0.02)
+    for col_i, s_idx in enumerate(indices, start=1):
+        img = apply_window_level(vol.volume[s_idx], center, width, invert=invert)
+        fig.add_trace(
+            go.Heatmap(z=img, colorscale="Gray", zmin=0.0, zmax=1.0, showscale=False, hoverinfo="skip"),
+            row=1,
+            col=col_i,
+        )
+        fig.update_xaxes(showticklabels=False, showgrid=False, zeroline=False, row=1, col=col_i)
+        fig.update_yaxes(autorange="reversed", showticklabels=False, showgrid=False, zeroline=False, row=1, col=col_i)
+
+    fig.update_layout(
+        **DARK_PLOT_LAYOUT,
+        height=height,
+        margin={"l": 10, "r": 10, "t": 34, "b": 10},
     )
     return fig
 
@@ -277,6 +447,24 @@ def make_3d_intersecting_planes_figure(
     return fig
 
 
+def find_volume_for_finding(
+    study: CanonicalStudy,
+    finding: FindingDiagnosis,
+    cross: bool = False,
+) -> tuple[CanonicalVolume | None, int | None]:
+    """Resolve the `CanonicalVolume` and slice index for a finding's native or cross-plane view."""
+    sid = finding.cross_series_id if cross else finding.series_id
+    sub_idx = finding.cross_substack_idx if cross else finding.substack_idx
+    sl_idx = finding.cross_slice_idx if cross else finding.slice_idx
+    if sid is None or sl_idx is None:
+        return None, None
+    matches = study.by_series_id(sid)
+    for v in matches:
+        if v.metadata.substack_index == sub_idx:
+            return v, sl_idx
+    return (matches[0], sl_idx) if matches else (None, None)
+
+
 def load_eda_artifacts(
     eda_dir: Path = Path("eda/rsna_lumbar"),
     curated_dir: Path = Path("data/curated/rsna_lumbar"),
@@ -313,6 +501,9 @@ def load_eda_artifacts(
     report_path = eda_dir / "report.md"
     bundle["report_md"] = report_path.read_text(encoding="utf-8") if report_path.is_file() else ""
     bundle["figures_dir"] = eda_dir / "figures"
+
+    cases_path = eda_dir / "case_studies" / "case_studies.json"
+    bundle["case_studies"] = json.loads(cases_path.read_text(encoding="utf-8")) if cases_path.is_file() else []
     return bundle
 
 

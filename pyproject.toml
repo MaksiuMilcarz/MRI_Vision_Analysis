@@ -54,3 +54,6 @@ ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 "eda/rsna_lumbar/plots.py" = ["E402"]
+"src/preprocess/case_studies.py" = ["E402"]
+"app/Home.py" = ["E402"]
+"app/pages/*.py" = ["E402"]

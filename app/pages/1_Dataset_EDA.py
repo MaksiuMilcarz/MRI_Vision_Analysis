@@ -1,8 +1,13 @@
-"""Dashboard 1 — Full Original-vs-Curated Dataset EDA & DICOM Physics Forensics."""
+"""Dashboard 1 — Full Original-vs-Curated Dataset EDA, ML Weight Simulator & DICOM Forensics."""
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
 import numpy as np
 import pandas as pd
@@ -20,7 +25,10 @@ st.title("📊 Dataset & EDA Intelligence — Original vs. Curated RSNA Lumbar M
 
 @st.cache_data(show_spinner="Loading persisted EDA tables...")
 def _get_bundle() -> dict:
-    return load_eda_artifacts()
+    return load_eda_artifacts(
+        eda_dir=_REPO_ROOT / "eda/rsna_lumbar",
+        curated_dir=_REPO_ROOT / "data/curated/rsna_lumbar",
+    )
 
 
 bundle = _get_bundle()
@@ -38,11 +46,12 @@ pixel_df = bundle["pixel_sample"]
 coords_df = bundle["coords_enriched"]
 fig_dir: Path = bundle["figures_dir"]
 
-tab_orig, tab_dicom, tab_cur, tab_report = st.tabs(
+tab_orig, tab_dicom, tab_cur, tab_explorer, tab_report = st.tabs(
     [
         "🏛️ Original Full Dataset (Pre-Curation)",
         "🧲 DICOM Physics & Geometry Forensics",
-        "⚖️ Curated ML-Ready & Rejection Funnel",
+        "⚖️ Curated ML-Ready & Weight Simulator",
+        "🔎 Interactive Cohort Explorer",
         "📄 Full EDA Report",
     ]
 )
@@ -91,38 +100,84 @@ with tab_orig:
         title=f"Original Dataset — {metric_label}",
     )
     fig_hm.update_layout(**DARK_PLOT_LAYOUT, height=380)
-    st.plotly_chart(fig_hm, use_container_width=True)
+    st.plotly_chart(fig_hm, width="stretch")
 
     c_left, c_right = st.columns(2)
     with c_left:
-        st.subheader("2. Patient Degeneration Burden & Label Entropy")
-        fig_burden = px.histogram(
-            ledger,
-            x="severity_sum",
-            color="difficulty_bucket",
-            nbins=35,
-            labels={"severity_sum": "Total Severity Score (0..50 across 25 targets)", "difficulty_bucket": "Tier"},
-            title="Distribution of Patient Multi-Level Degeneration Burden",
-        )
-        fig_burden.update_layout(**DARK_PLOT_LAYOUT, height=380)
-        st.plotly_chart(fig_burden, use_container_width=True)
+        st.subheader("2. Degeneration Burden & Patient Complexity Cascade")
+        burden_view = st.radio("Chart Type", ["Severity Burden Histogram", "Complexity Sunburst"], horizontal=True)
+        if burden_view == "Severity Burden Histogram":
+            fig_burden = px.histogram(
+                ledger,
+                x="severity_sum",
+                color="difficulty_bucket",
+                nbins=35,
+                labels={"severity_sum": "Total Severity Score (0..50 across 25 targets)", "difficulty_bucket": "Tier"},
+                title="Distribution of Patient Multi-Level Degeneration Burden",
+            )
+            fig_burden.update_layout(**DARK_PLOT_LAYOUT, height=380)
+            st.plotly_chart(fig_burden, width="stretch")
+        else:
+            sun_df = ledger.copy()
+            sun_df["levels_band"] = sun_df["affected_levels"].apply(
+                lambda n: "0 Levels" if n == 0 else ("1–2 Levels" if n <= 2 else "3–5 Levels")
+            )
+            sun_df["oblique_flag"] = np.where(sun_df["has_multistack_series"], "Multi-Stack Oblique", "Single-Stack")
+            fig_sun = px.sunburst(
+                sun_df,
+                path=["difficulty_bucket", "levels_band", "oblique_flag"],
+                title="Patient Complexity Hierarchy: Tier → Affected Levels → Axial Geometry",
+            )
+            fig_sun.update_layout(**DARK_PLOT_LAYOUT, height=380)
+            st.plotly_chart(fig_sun, width="stretch")
 
     with c_right:
-        st.subheader("3. Condition Co-Occurrence & Laterality")
-        cond_cols = [f"max_{c}" for c in CONDITIONS]
-        corr_df = ledger[cond_cols].replace(-1, np.nan).corr(method="spearman")
-        corr_df.index = [COND_SHORT[c] for c in CONDITIONS]
-        corr_df.columns = [COND_SHORT[c] for c in CONDITIONS]
-        fig_corr = px.imshow(
-            corr_df,
-            text_auto=".2f",
-            zmin=0.0,
-            zmax=1.0,
-            color_continuous_scale="Magma",
-            title="Patient-Level Condition Co-Occurrence (Spearman ρ)",
-        )
-        fig_corr.update_layout(**DARK_PLOT_LAYOUT, height=380)
-        st.plotly_chart(fig_corr, use_container_width=True)
+        st.subheader("3. Condition Co-Occurrence & Left/Right Symmetry")
+        corr_view = st.radio("Relationship", ["Co-Occurrence (Spearman ρ)", "Bilateral vs. Unilateral Laterality"], horizontal=True)
+        if corr_view == "Co-Occurrence (Spearman ρ)":
+            cond_cols = [f"max_{c}" for c in CONDITIONS]
+            corr_df = ledger[cond_cols].replace(-1, np.nan).corr(method="spearman")
+            corr_df.index = [COND_SHORT[c] for c in CONDITIONS]
+            corr_df.columns = [COND_SHORT[c] for c in CONDITIONS]
+            fig_corr = px.imshow(
+                corr_df,
+                text_auto=".2f",
+                zmin=0.0,
+                zmax=1.0,
+                color_continuous_scale="Magma",
+                title="Patient-Level Condition Co-Occurrence (Spearman ρ)",
+            )
+            fig_corr.update_layout(**DARK_PLOT_LAYOUT, height=380)
+            st.plotly_chart(fig_corr, width="stretch")
+        else:
+            # Compute interactive bilateral vs unilateral breakdown across Left/Right conditions
+            lat_rows = []
+            for label, lc, rc in [
+                ("Neural Foraminal", "max_left_neural_foraminal_narrowing", "max_right_neural_foraminal_narrowing"),
+                ("Subarticular Recess", "max_left_subarticular_stenosis", "max_right_subarticular_stenosis"),
+            ]:
+                sub = ledger[(ledger[lc] >= 1) | (ledger[rc] >= 1)]
+                bilat = int(((sub[lc] >= 1) & (sub[rc] >= 1)).sum())
+                left_only = int(((sub[lc] >= 1) & (sub[rc] < 1)).sum())
+                right_only = int(((sub[lc] < 1) & (sub[rc] >= 1)).sum())
+                lat_rows.extend(
+                    [
+                        {"Pathway": label, "Presentation": "Bilateral (Both Sides)", "Patients": bilat},
+                        {"Pathway": label, "Presentation": "Unilateral Left Only", "Patients": left_only},
+                        {"Pathway": label, "Presentation": "Unilateral Right Only", "Patients": right_only},
+                    ]
+                )
+            fig_lat = px.bar(
+                pd.DataFrame(lat_rows),
+                x="Pathway",
+                y="Patients",
+                color="Presentation",
+                barmode="group",
+                text="Patients",
+                title="Laterality Presentation (>= Moderate) — Why L/R Flips Must Swap Labels",
+            )
+            fig_lat.update_layout(**DARK_PLOT_LAYOUT, height=380)
+            st.plotly_chart(fig_lat, width="stretch")
 
     # Coordinate Spatial Density & Anatomical Depth Discovery
     if not coords_df.empty:
@@ -155,7 +210,7 @@ with tab_orig:
             fig_xy.update_yaxes(autorange="reversed", range=[1, 0])
             fig_xy.update_xaxes(range=[0, 1])
             fig_xy.update_layout(**DARK_PLOT_LAYOUT, height=380)
-            st.plotly_chart(fig_xy, use_container_width=True)
+            st.plotly_chart(fig_xy, width="stretch")
 
         with cb:
             sag_c = coords_df[
@@ -177,14 +232,14 @@ with tab_orig:
                 nbins=40,
                 histnorm="probability density",
                 opacity=0.55,
-                title="Sagittal Slice-Depth Proof: Left vs. Central vs. Right Separation",
+                title="Sagittal Slice-Depth Discovery: Left vs. Central vs. Right",
                 labels={"slice_frac": "Normalized Slice Index (0 → 1)"},
             )
             fig_depth.update_layout(**DARK_PLOT_LAYOUT, height=380)
-            st.plotly_chart(fig_depth, use_container_width=True)
+            st.plotly_chart(fig_depth, width="stretch")
 
     with st.expander("📋 Complete 25-Target Table + Recommended ML Loss Weights (Downloadable CSV)"):
-        st.dataframe(target_orig, use_container_width=True)
+        st.dataframe(target_orig, width="stretch")
         st.download_button(
             "Download Original Target Stats CSV",
             target_orig.to_csv(index=False).encode("utf-8"),
@@ -204,9 +259,10 @@ with tab_dicom:
     d2.metric("Median Slice Spacing", f"{forensics['median_slice_spacing_mm']:.2f} mm")
     d3.metric("Median 3D Anisotropy", f"{forensics['median_anisotropy_ratio']:.2f}×")
     d4.metric("Multi-Stack Oblique Axials", f"{forensics['multistack_axial_pct']:.1f}%", f"max {forensics['max_substacks_observed']} slabs")
-    d5.metric("MONOCHROME1 Series", f"{forensics['monochrome1_series_count']:,}", f"max tilt {forensics['max_oblique_angle_deg']:.1f}°")
+    d5.metric("Max Oblique Tilt", f"{forensics['max_oblique_angle_deg']:.1f}°", f"{forensics['non_uniform_spacing_series']} non-uniform")
 
-    series_agg = df_d.groupby(["study_id", "series_id", "plane"], as_index=False).agg(
+    series_agg = df_d.groupby(["study_id", "series_id"], as_index=False).agg(
+        plane=("plane", lambda s: s.mode().iloc[0] if not s.mode().empty else "unknown"),
         num_substacks=("num_substacks", "max"),
         total_slices=("num_slices", "sum"),
         max_oblique_deg=("oblique_angle_deg", "max"),
@@ -215,8 +271,6 @@ with tab_dicom:
         anisotropy=("anisotropy_ratio", "median"),
         rows=("rows", "max"),
         cols=("cols", "max"),
-        photometric=("photometric_interpretation", "first"),
-        bits_stored=("bits_stored", "first"),
     )
 
     g1, g2 = st.columns(2)
@@ -236,7 +290,7 @@ with tab_dicom:
             labels={"inplane_mm": "In-Plane Pixel Spacing (mm)", "slice_spacing_mm": "Slice Spacing (mm)"},
         )
         fig_aniso.update_layout(**DARK_PLOT_LAYOUT, height=400)
-        st.plotly_chart(fig_aniso, use_container_width=True)
+        st.plotly_chart(fig_aniso, width="stretch")
 
     with g2:
         ax_only = series_agg[series_agg["plane"] == "axial"]
@@ -253,7 +307,7 @@ with tab_dicom:
             labels={"label": "Coherent Slabs Inside 1 DICOM Series", "series_count": "Axial Series"},
         )
         fig_stacks.update_layout(**DARK_PLOT_LAYOUT, height=400, showlegend=False)
-        st.plotly_chart(fig_stacks, use_container_width=True)
+        st.plotly_chart(fig_stacks, width="stretch")
 
     g3, g4 = st.columns(2)
     with g3:
@@ -270,7 +324,7 @@ with tab_dicom:
             title="Top 12 Matrix Resolutions Across Original DICOM Series",
         )
         fig_res.update_layout(**DARK_PLOT_LAYOUT, height=380)
-        st.plotly_chart(fig_res, use_container_width=True)
+        st.plotly_chart(fig_res, width="stretch")
 
     with g4:
         ob_only = df_d[df_d["oblique_angle_deg"] > 1.0]
@@ -283,7 +337,7 @@ with tab_dicom:
             labels={"oblique_angle_deg": "Tilt from Cardinal Plane (degrees)"},
         )
         fig_ob.update_layout(**DARK_PLOT_LAYOUT, height=380)
-        st.plotly_chart(fig_ob, use_container_width=True)
+        st.plotly_chart(fig_ob, width="stretch")
 
     if not pixel_df.empty:
         st.subheader("Cross-Scanner Dynamic Range Drift vs. Signal-to-Noise Ratio (Sampled Volumes)")
@@ -300,10 +354,10 @@ with tab_dicom:
             labels={"intensity_p99": "P99 Raw Intensity (log)", "snr_estimate": "Foreground/Background SNR Proxy"},
         )
         fig_snr.update_layout(**DARK_PLOT_LAYOUT, height=380)
-        st.plotly_chart(fig_snr, use_container_width=True)
+        st.plotly_chart(fig_snr, width="stretch")
 
 # ======================================================================================
-# TAB 3: CURATED ML-READY DATASET & REJECTION FUNNEL
+# TAB 3: CURATED ML-READY DATASET & INTERACTIVE LOSS WEIGHT SIMULATOR
 # ======================================================================================
 with tab_cur:
     cur_df = ledger[ledger["kept_in_curated"]].copy()
@@ -335,7 +389,7 @@ with tab_cur:
             title="Curation Quality Gate & Balancing Decision Breakdown",
         )
         fig_drop.update_layout(**DARK_PLOT_LAYOUT, height=380, showlegend=False)
-        st.plotly_chart(fig_drop, use_container_width=True)
+        st.plotly_chart(fig_drop, width="stretch")
 
     with c2:
         bucket_order = [
@@ -348,12 +402,8 @@ with tab_cur:
         comp = pd.DataFrame(
             {
                 "Difficulty Tier": bucket_order,
-                "Original %": [
-                    100.0 * float((ledger["difficulty_bucket"] == b).mean()) for b in bucket_order
-                ],
-                "Curated %": [
-                    100.0 * float((cur_df["difficulty_bucket"] == b).mean()) for b in bucket_order
-                ],
+                "Original %": [100.0 * float((ledger["difficulty_bucket"] == b).mean()) for b in bucket_order],
+                "Curated %": [100.0 * float((cur_df["difficulty_bucket"] == b).mean()) for b in bucket_order],
             }
         ).melt(id_vars="Difficulty Tier", var_name="Dataset", value_name="% of Studies")
         fig_comp = px.bar(
@@ -365,27 +415,44 @@ with tab_cur:
             title="Difficulty & Severity Rebalancing: Original vs. Curated",
         )
         fig_comp.update_layout(**DARK_PLOT_LAYOUT, height=380)
-        st.plotly_chart(fig_comp, use_container_width=True)
+        st.plotly_chart(fig_comp, width="stretch")
 
-    s1, s2 = st.columns(2)
-    with s1:
-        split_ct = (
-            pd.crosstab(cur_df["difficulty_bucket"], cur_df["split"])
-            .reindex(index=bucket_order, columns=["train", "val", "test"], fill_value=0)
-            .reset_index()
-            .melt(id_vars="difficulty_bucket", var_name="Split", value_name="Studies")
-        )
-        fig_split = px.bar(
-            split_ct,
-            x="difficulty_bucket",
-            y="Studies",
-            color="Split",
-            title="Frozen Leakage-Free Patient Splits (70% Train / 15% Val / 15% Test)",
-        )
-        fig_split.update_layout(**DARK_PLOT_LAYOUT, height=360)
-        st.plotly_chart(fig_split, use_container_width=True)
+    # Interactive ML Loss-Weight Simulator
+    st.subheader("🎛️ Interactive ML Class-Weight Simulator (Curated Dataset)")
+    sim_alpha = st.slider(
+        "Inverse-Frequency Exponent α (0.0 = unweighted, 0.5 = inverse-sqrt, 1.0 = full inverse frequency)",
+        min_value=0.0,
+        max_value=1.0,
+        value=0.5,
+        step=0.05,
+    )
+    sim_df = target_cur.copy()
+    sim_df["sim_weight_severe"] = np.power(
+        np.maximum(sim_df["n_normal"], 1) / np.maximum(sim_df["n_severe"], 1), sim_alpha
+    ).round(2)
+    sim_df["eff_sev_gradient_share_pct"] = (
+        100.0
+        * (sim_df["n_severe"] * sim_df["sim_weight_severe"])
+        / (sim_df["n_normal"] + sim_df["n_moderate"] + sim_df["n_severe"] * sim_df["sim_weight_severe"])
+    ).round(1)
 
-    with s2:
+    sim_l, sim_r = st.columns(2)
+    with sim_l:
+        piv_w = sim_df.pivot(index="condition", columns="level", values="sim_weight_severe").reindex(
+            index=list(CONDITIONS), columns=list(LEVELS)
+        )
+        piv_w.index = [COND_SHORT[c] for c in piv_w.index]
+        piv_w.columns = [LEVEL_SHORT[lvl] for lvl in piv_w.columns]
+        fig_w = px.imshow(
+            piv_w,
+            text_auto=".1f",
+            color_continuous_scale="Plasma",
+            title=f"Simulated Severe Loss Multiplier (α = {sim_alpha:.2f})",
+        )
+        fig_w.update_layout(**DARK_PLOT_LAYOUT, height=360)
+        st.plotly_chart(fig_w, width="stretch")
+
+    with sim_r:
         t_comp = target_orig[["target", "pct_severe"]].rename(columns={"pct_severe": "Original % Severe"}).merge(
             target_cur[["target", "pct_severe"]].rename(columns={"pct_severe": "Curated % Severe"}), on="target"
         )
@@ -394,26 +461,91 @@ with tab_cur:
             x="Original % Severe",
             y="Curated % Severe",
             hover_name="target",
-            title="Per-Target Severe Rate Lift Across All 25 Targets",
+            title="Per-Target Severe Rate Lift (2.0–2.7× on Upper Lumbar)",
         )
         max_v = max(t_comp["Curated % Severe"].max(), t_comp["Original % Severe"].max()) * 1.05
         fig_boost.add_trace(
             go.Scatter(x=[0, max_v], y=[0, max_v], mode="lines", line={"dash": "dash", "color": "#64748B"}, name="1:1 No Lift")
         )
         fig_boost.update_layout(**DARK_PLOT_LAYOUT, height=360)
-        st.plotly_chart(fig_boost, use_container_width=True)
+        st.plotly_chart(fig_boost, width="stretch")
 
-    st.subheader("Native MRI Visual Evidence Gallery")
+    st.subheader("Frozen Patient-Level Splits & Visual Evidence Gallery")
+    split_ct = (
+        pd.crosstab(cur_df["difficulty_bucket"], cur_df["split"])
+        .reindex(index=bucket_order, columns=["train", "val", "test"], fill_value=0)
+        .reset_index()
+        .melt(id_vars="difficulty_bucket", var_name="Split", value_name="Studies")
+    )
+    fig_split = px.bar(
+        split_ct,
+        x="difficulty_bucket",
+        y="Studies",
+        color="Split",
+        title="Frozen Leakage-Free Patient Splits (70% Train / 15% Val / 15% Test)",
+    )
+    fig_split.update_layout(**DARK_PLOT_LAYOUT, height=320)
+    st.plotly_chart(fig_split, width="stretch")
+
     gal1, gal2 = st.columns(2)
     kept_fig = fig_dir / "06_curated_mri_montage.png"
     drop_fig = fig_dir / "07_dropped_mri_examples.png"
     if kept_fig.is_file():
-        gal1.image(str(kept_fig), caption="Curated Showcase Studies (Sagittal T2 + Exact 3D Axial Scout Cut)", use_container_width=True)
+        gal1.image(str(kept_fig), caption="Curated Showcase Studies (Sagittal T2 + Exact 3D Axial Scout Cut)", width="stretch")
     if drop_fig.is_file():
-        gal2.image(str(drop_fig), caption="Examples of Rejected / Pruned Studies (Captured Before Cleanup)", use_container_width=True)
+        gal2.image(str(drop_fig), caption="Examples of Rejected / Pruned Studies (Captured Before Cleanup)", width="stretch")
 
 # ======================================================================================
-# TAB 4: FULL REPORT
+# TAB 4: INTERACTIVE COHORT EXPLORER
+# ======================================================================================
+with tab_explorer:
+    st.subheader("🔎 Filter & Discover Specific Studies Across Original & Curated Cohorts")
+    f1, f2, f3, f4 = st.columns(4)
+    cohort_scope = f1.selectbox("Scope", ["Curated (Available on Disk)", "Original Full (All 1,975)"])
+    tier_filter = f2.multiselect(
+        "Difficulty Tiers",
+        options=sorted(ledger["difficulty_bucket"].unique().tolist()),
+        default=sorted(ledger["difficulty_bucket"].unique().tolist()),
+    )
+    min_sev_f = f3.slider("Min Severe Findings", 0, int(ledger["n_severe"].max()), 0)
+    min_slabs_f = f4.slider("Min Axial Oblique Slabs", 1, int(max(ledger["max_substacks"].max(), 1)), 1)
+
+    sub_exp = ledger.copy()
+    if cohort_scope.startswith("Curated"):
+        sub_exp = sub_exp[sub_exp["kept_in_curated"]]
+    sub_exp = sub_exp[
+        sub_exp["difficulty_bucket"].isin(tier_filter)
+        & (sub_exp["n_severe"] >= min_sev_f)
+        & (sub_exp["max_substacks"] >= min_slabs_f)
+    ]
+
+    e1, e2, e3 = st.columns(3)
+    e1.metric("Matching Studies", f"{len(sub_exp):,}")
+    e2.metric("Mean Severity Score", f"{sub_exp['severity_sum'].mean():.1f}" if not sub_exp.empty else "—")
+    e3.metric("Multi-Stack Oblique %", f"{100.0 * sub_exp['has_multistack_series'].mean():.1f}%" if not sub_exp.empty else "—")
+
+    display_cols = [
+        "study_id",
+        "split",
+        "difficulty_bucket",
+        "n_severe",
+        "n_moderate",
+        "affected_levels",
+        "severity_sum",
+        "max_substacks",
+        "max_oblique_deg",
+        "total_slices",
+        "drop_reason",
+    ]
+    st.dataframe(
+        sub_exp[display_cols].sort_values(["n_severe", "severity_sum"], ascending=False).head(200),
+        width="stretch",
+        height=420,
+    )
+    st.caption("Copy any curated `study_id` above to inspect it in full tri-planar 3D detail inside **Single-Study Inspector**.")
+
+# ======================================================================================
+# TAB 5: FULL REPORT
 # ======================================================================================
 with tab_report:
     st.markdown(bundle["report_md"])

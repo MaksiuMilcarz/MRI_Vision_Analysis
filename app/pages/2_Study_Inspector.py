@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
 import numpy as np
 import pandas as pd
@@ -10,6 +16,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from app.components.diagnosis_panel import render_diagnosis_spotlight_panel, render_severity_matrix
 from app.components.viewer_utils import (
     DARK_PLOT_LAYOUT,
     WINDOW_PRESETS,
@@ -17,20 +24,21 @@ from app.components.viewer_utils import (
     load_study_with_metadata,
     make_3d_intersecting_planes_figure,
     make_mri_slice_figure,
+    make_slice_filmstrip_figure,
     map_annotations_to_ras,
     sample_line_profile,
 )
-from eda.rsna_lumbar.plots import COND_SHORT, LEVEL_SHORT
+from src.core.diagnosis import build_study_diagnosis
 from src.core.geometry import compute_scout_line, find_closest_slice, pixel_to_ras
 from src.core.schema import CanonicalStudy, CanonicalVolume
 from src.core.verify import verify_study
-from src.preprocess.curate import CONDITIONS, LEVELS
 
 st.set_page_config(page_title="Single-Study MRI Inspector", page_icon="🔬", layout="wide")
 st.title("🔬 Single-Study Clinical MRI Inspector")
 
-CURATED_DIR = Path("data/curated/rsna_lumbar")
-RAW_IMAGES_DIR = Path("data/raw/rsna_lumbar/train_images")
+CURATED_DIR = _REPO_ROOT / "data/curated/rsna_lumbar"
+RAW_IMAGES_DIR = _REPO_ROOT / "data/raw/rsna_lumbar/train_images"
+CASES_JSON = _REPO_ROOT / "eda/rsna_lumbar/case_studies/case_studies.json"
 
 
 @st.cache_data(show_spinner="Loading curated catalog...")
@@ -48,7 +56,7 @@ def _load_catalog() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFr
     return manifest, train_df, series_df, coords_df
 
 
-@st.cache_resource(max_entries=6, show_spinner="Loading DICOM volumes into 3D RAS space...")
+@st.cache_resource(max_entries=8, show_spinner="Loading DICOM volumes into 3D RAS space...")
 def _cached_load_study(
     study_dir_str: str,
     study_id: str,
@@ -61,10 +69,6 @@ def _cached_load_study(
     )
 
 
-def _format_condition_slug(name: str) -> str:
-    return name.lower().replace(" ", "_")
-
-
 def _attach_severities(study_coords: pd.DataFrame, study_row: pd.Series | None) -> pd.DataFrame:
     if study_coords.empty:
         return pd.DataFrame(columns=["series_id", "instance_number", "condition", "level", "x", "y", "severity"])
@@ -74,7 +78,7 @@ def _attach_severities(study_coords: pd.DataFrame, study_row: pd.Series | None) 
         if study_row is None:
             sevs.append("Unknown")
             continue
-        col = f"{_format_condition_slug(str(r.condition))}_{str(r.level).lower().replace('/', '_')}"
+        col = f"{str(r.condition).lower().replace(' ', '_')}_{str(r.level).lower().replace('/', '_')}"
         val = study_row.get(col, "Unknown")
         sevs.append(str(val) if pd.notna(val) else "Unknown")
     df["severity"] = sevs
@@ -98,6 +102,7 @@ with st.sidebar:
     study_row: pd.Series | None = None
     study_coords = pd.DataFrame()
     study_meta_row: pd.Series | None = None
+    healthy_ref_id: str | None = None
 
     if source_mode == "Curated RSNA Study":
         if not (CURATED_DIR / "curated_manifest.parquet").is_file():
@@ -105,7 +110,13 @@ with st.sidebar:
             st.stop()
         manifest, train_df, series_df, coords_df = _load_catalog()
 
+        if CASES_JSON.is_file():
+            case_list = json.loads(CASES_JSON.read_text(encoding="utf-8"))
+            if case_list:
+                healthy_ref_id = str(case_list[0]["study_id"])
+
         st.subheader("Quick Interesting Cases")
+        direct_id = st.text_input("Direct Study ID Lookup (optional)", value="", placeholder="e.g. 987393114").strip()
         preset_case = st.selectbox(
             "Featured Case Preset",
             [
@@ -117,7 +128,9 @@ with st.sidebar:
             ],
         )
 
-        if preset_case == "🔥 Highest Multi-Level Severe Burden":
+        if direct_id and direct_id in set(manifest["study_id"]):
+            chosen_id = direct_id
+        elif preset_case == "🔥 Highest Multi-Level Severe Burden":
             chosen_id = str(manifest.sort_values(["n_severe", "severity_sum"], ascending=False).iloc[0]["study_id"])
         elif preset_case == "📐 Most Complex Oblique Multi-Stack Axial":
             chosen_id = str(
@@ -171,6 +184,8 @@ with st.sidebar:
             help="Point to any local hospital DICOM study folder (PHI is stripped automatically on read).",
         )
         p = Path(custom_path).expanduser()
+        if not p.is_absolute():
+            p = _REPO_ROOT / p
         if not p.exists():
             st.info(f"Drop your DICOM folder at `{p}` to inspect it with full tri-planar 3D geometry & PHI stripping.")
             st.stop()
@@ -179,12 +194,13 @@ with st.sidebar:
 
     st.divider()
     st.header("🎛️ Radiology Display")
-    blind_mode = st.toggle("Blind Review Mode (Hide Labels)", value=False)
+    blind_mode = st.toggle("🕶️ Blind Review Mode + Self-Quiz", value=False)
     wl_preset = st.selectbox("Window / Level Preset", list(WINDOW_PRESETS.keys()), index=0)
     center_shift = st.slider("Brightness Shift (Window Center %)", -40, 40, 0, step=2)
     width_scale = st.slider("Contrast Scale (Window Width ×)", 0.3, 2.5, 1.0, step=0.05)
     invert_gray = st.checkbox("Invert Grayscale", value=False)
     show_scout = st.checkbox("Show 3D Axial Scout Cut Line", value=True)
+    show_filmstrip = st.checkbox("Show 5-Slice Cine Filmstrip", value=False)
 
 assert study_dir is not None
 if not study_dir.exists():
@@ -193,6 +209,13 @@ if not study_dir.exists():
 
 study = _cached_load_study(str(study_dir), study_id, tuple(sorted(desc_map.items())))
 audit = verify_study(study)
+diag_report = build_study_diagnosis(study_id, study_row, study_coords, study=study) if study_row is not None else None
+
+healthy_ref_study: CanonicalStudy | None = None
+if healthy_ref_id and healthy_ref_id != study_id and (RAW_IMAGES_DIR / healthy_ref_id).exists():
+    ref_s = series_df[series_df["study_id"] == healthy_ref_id]
+    ref_desc = dict(zip(ref_s["series_id"], ref_s["series_description"], strict=True))
+    healthy_ref_study = _cached_load_study(str(RAW_IMAGES_DIR / healthy_ref_id), healthy_ref_id, tuple(sorted(ref_desc.items())))
 
 # Classify volumes cleanly into clinical slots
 sag_t1_vols = [v for v in study.volumes if v.metadata.plane == "sagittal" and v.metadata.sequence == "T1"]
@@ -217,6 +240,28 @@ total_phi = sum(v.metadata.phi_fields_stripped for v in study.volumes)
 h5.metric("PHI Protection", "Verified ✓", f"{total_phi} header tag(s) stripped")
 
 # ======================================================================================
+# INTERACTIVE "TEST YOUR EYE" QUIZ IN BLIND REVIEW MODE
+# ======================================================================================
+if blind_mode and diag_report is not None:
+    with st.expander("🧠 Blind Review Self-Quiz — Test Your MRI Reading Skills!", expanded=True):
+        q1, q2, q3 = st.columns([1.4, 1.4, 1.0])
+        guess_sev = q1.selectbox("Your Guess: Worst Overall Severity", ["Normal/Mild", "Moderate", "Severe"], key=f"qsev_{study_id}")
+        guess_lvl = q2.selectbox("Your Guess: Most Affected Disc Level", ["None (Healthy)", "L1/L2", "L2/L3", "L3/L4", "L4/L5", "L5/S1"], key=f"qlvl_{study_id}")
+        if q3.button("Check My Read ✓", width="stretch", key=f"qbtn_{study_id}"):
+            true_sev = diag_report.overall_severity
+            true_top_lvl = diag_report.findings[0].level_label if diag_report.findings else "None (Healthy)"
+            sev_ok = guess_sev == true_sev
+            lvl_ok = guess_lvl in diag_report.affected_levels or (guess_lvl == "None (Healthy)" and not diag_report.affected_levels)
+            if sev_ok and lvl_ok:
+                st.success(f"🎯 Spot on! Radiologist grade: **{true_sev}** (primary level **{true_top_lvl}**). Turn off Blind Mode to inspect the full Diagnosis Spotlight!")
+            else:
+                st.warning(
+                    f"Close! You guessed **{guess_sev} / {guess_lvl}**, while the expert radiologist graded "
+                    f"**{true_sev}** affecting **{', '.join(diag_report.affected_levels) or 'None (Healthy)'}**. "
+                    "Turn off Blind Mode to highlight the exact areas!"
+                )
+
+# ======================================================================================
 # ONE-CLICK "JUMP TO FINDING" BAR (NON-BLIND RSNA MODE)
 # ======================================================================================
 state_key = f"study_state_{study_id}"
@@ -238,17 +283,20 @@ if not blind_mode and not study_coords.empty:
     if not interesting.empty:
         jc1, jc2 = st.columns([4, 1])
         finding_labels = [
-            f"[{r.severity}] {r.condition} @ {r.level} (series {r.series_id}, slice #{r.instance_number})"
+            f"[{'🔴 ' if r.severity == 'Severe' else '🟠 '}{r.severity}] {r.condition} @ {r.level} (series {r.series_id}, slice #{r.instance_number})"
             for r in interesting.itertuples(index=False)
         ]
-        sel_finding_idx = jc1.selectbox("🎯 Jump Directly to Pathological Finding", range(len(finding_labels)), format_func=lambda i: finding_labels[i])
-        if jc2.button("Snap Viewer", use_container_width=True):
+        sel_finding_idx = jc1.selectbox(
+            "🎯 Jump Directly to Pathological Finding",
+            range(len(finding_labels)),
+            format_func=lambda i: finding_labels[i],
+        )
+        if jc2.button("Snap Viewer", width="stretch"):
             f_row = interesting.iloc[sel_finding_idx]
             f_sid = str(f_row["series_id"])
             f_inst = int(f_row["instance_number"])
             target_ras: np.ndarray | None = None
 
-            # Snap matching volume + compute physical RAS point
             for v_list, key_idx in [(sag_t1_vols, "sag_t1_idx"), (sag_t2_vols, "sag_t2_idx")]:
                 if v_list and v_list[0].metadata.series_id == f_sid:
                     si = v_list[0].slice_index_for_instance(f_inst)
@@ -267,7 +315,6 @@ if not blind_mode and not study_coords.empty:
                         target_ras = pixel_to_ras(av.affine_ras, float(si), float(f_row["y"]), float(f_row["x"]))
                         break
 
-            # Cross-plane physical synchronization in RAS mm!
             if target_ras is not None:
                 if axial_vols:
                     hit_ax = find_closest_slice(target_ras, axial_vols)
@@ -303,7 +350,6 @@ def _slice_annots(vol: CanonicalVolume, sl: int) -> pd.DataFrame:
 
 col_t1, col_t2, col_ax = st.columns(3)
 
-# Active Axial volume selection first so we can draw its exact 3D scout line on both Sagittals!
 active_ax_vol: CanonicalVolume | None = None
 if axial_vols:
     with col_ax:
@@ -337,7 +383,7 @@ if axial_vols:
             title=f"Axial T2 | Inst #{active_ax_vol.instance_numbers[sstate['ax_slice_idx']]} ({active_ax_vol.spacing_mm[1]:.2f} mm/px)",
             annotations_df=_slice_annots(active_ax_vol, sstate["ax_slice_idx"]),
         )
-        st.plotly_chart(fig_ax, use_container_width=True)
+        st.plotly_chart(fig_ax, width="stretch")
 else:
     col_ax.info("No Axial T2 series found in this study.")
 
@@ -370,7 +416,7 @@ if sag_t2_vols:
             annotations_df=_slice_annots(active_sag_t2, sstate["sag_t2_idx"]),
             crosshair_rc=sstate["crosshair_rc"],
         )
-        st.plotly_chart(fig_s2, use_container_width=True)
+        st.plotly_chart(fig_s2, width="stretch")
 else:
     col_t2.info("No Sagittal T2/STIR series found.")
 
@@ -402,18 +448,33 @@ if sag_t1_vols:
             scout_line=scout_t1,
             annotations_df=_slice_annots(active_sag_t1, sstate["sag_t1_idx"]),
         )
-        st.plotly_chart(fig_s1, use_container_width=True)
+        st.plotly_chart(fig_s1, width="stretch")
 else:
     col_t1.info("No Sagittal T1 series found.")
 
+# Optional 5-Slice Cine Filmstrip
+if show_filmstrip:
+    film_choices: dict[str, tuple[CanonicalVolume, int]] = {}
+    if active_sag_t2 is not None:
+        film_choices["Sagittal T2/STIR"] = (active_sag_t2, sstate["sag_t2_idx"])
+    if active_ax_vol is not None:
+        film_choices["Axial T2"] = (active_ax_vol, sstate["ax_slice_idx"])
+    if active_sag_t1 is not None:
+        film_choices["Sagittal T1"] = (active_sag_t1, sstate["sag_t1_idx"])
+    if film_choices:
+        f_view = st.radio("🎞️ 5-Slice Cine Filmstrip View", list(film_choices.keys()), horizontal=True)
+        fv, fi = film_choices[f_view]
+        fc, fw = _window_for(fv, fi)
+        st.plotly_chart(make_slice_filmstrip_figure(fv, fi, fc, fw, invert=invert_gray), width="stretch")
+
 # Physical Crosshair -> Axial Sync Bar
 if active_sag_t2 is not None and axial_vols:
-    with st.expander("🎯 3D Physical Crosshair Synchronization (Click-Equivalent Precision Snap)"):
+    with st.expander("🎯 3D Physical Crosshair Synchronization"):
         _, s2_h, s2_w_px = active_sag_t2.shape
         cc1, cc2, cc3 = st.columns([2, 2, 1])
         ch_r = cc1.slider("Sagittal T2 Target Row (Superior → Inferior)", 0, s2_h - 1, s2_h // 2)
         ch_c = cc2.slider("Sagittal T2 Target Col (Anterior → Posterior)", 0, s2_w_px - 1, s2_w_px // 2)
-        if cc3.button("Sync Axial to Crosshair", use_container_width=True):
+        if cc3.button("Sync Axial to Crosshair", width="stretch"):
             pt_ras = pixel_to_ras(active_sag_t2.affine_ras, float(sstate["sag_t2_idx"]), float(ch_r), float(ch_c))
             hit = find_closest_slice(pt_ras, axial_vols)
             if hit is not None:
@@ -424,17 +485,34 @@ if active_sag_t2 is not None and axial_vols:
             st.caption(f"Last physical sync offset to closest Axial plane: **{sstate['sync_dist_mm']:.2f} mm**")
 
 # ======================================================================================
-# INTERACTIVE CLINICAL TOOLS TABS
+# INTERACTIVE CLINICAL TOOLS TABS (INCLUDING DEDICATED DIAGNOSIS & ISSUE SPOTLIGHT TAB)
 # ======================================================================================
-t_ruler, t_3d, t_hist, t_report, t_forensics = st.tabs(
+t_diag, t_ruler, t_3d, t_hist, t_report, t_forensics = st.tabs(
     [
-        "📏 Physical Ruler (mm) & Line Intensity Profile",
-        "🧊 3D Intersecting Slice Planes (RAS mm)",
+        "🩺 Diagnosis & Issue Spotlight",
+        "📏 Physical Ruler (mm) & Line Profile",
+        "🧊 3D Intersecting Planes (RAS mm)",
         "📈 Intensity Histogram & Windowing",
-        "🩺 Level-by-Level Pathology Card",
+        "📋 5×5 Severity Grid & Coords",
         "🛡️ Study Geometry & PHI Forensics",
     ]
 )
+
+with t_diag:
+    if blind_mode:
+        st.info("🕶️ Blind Review Mode is ON — turn it off in the sidebar to reveal the Diagnosis & Issue Spotlight!")
+    elif diag_report is None:
+        st.info(
+            "Personal / Custom DICOM mode: no external RSNA ground-truth CSV attached yet. "
+            "Use the Tri-Planar viewer, 3D scout lines, mm ruler, and line profile above to inspect your MRI cleanly!"
+        )
+    else:
+        render_diagnosis_spotlight_panel(
+            study=study,
+            diag=diag_report,
+            healthy_ref_study=healthy_ref_study,
+            key_prefix=f"insp_{study_id}",
+        )
 
 with t_ruler:
     available_views: dict[str, tuple[CanonicalVolume, int]] = {}
@@ -473,10 +551,14 @@ with t_ruler:
                 ruler_pts_rc=((r1, c1), (r2, c2)),
                 height=440,
             )
-            st.plotly_chart(fig_m, use_container_width=True)
+            st.plotly_chart(fig_m, width="stretch")
 
         with p_right:
-            st.metric("Measured Physical Distance", f"{total_mm:.2f} mm", f"Spacing {m_vol.spacing_mm[1]:.3f} × {m_vol.spacing_mm[2]:.3f} mm")
+            st.metric(
+                "Measured Physical Distance",
+                f"{total_mm:.2f} mm",
+                f"Spacing {m_vol.spacing_mm[1]:.3f} × {m_vol.spacing_mm[2]:.3f} mm",
+            )
             fig_prof = go.Figure()
             fig_prof.add_trace(
                 go.Scatter(
@@ -496,7 +578,7 @@ with t_ruler:
                 yaxis_title="Raw Intensity (after Rescale)",
                 height=345,
             )
-            st.plotly_chart(fig_prof, use_container_width=True)
+            st.plotly_chart(fig_prof, width="stretch")
 
 with t_3d:
     pts_ras = [] if blind_mode else map_annotations_to_ras(study, study_coords)
@@ -507,7 +589,7 @@ with t_3d:
         ax_idx=sstate["ax_slice_idx"],
         finding_points_ras=pts_ras,
     )
-    st.plotly_chart(fig_3d, use_container_width=True)
+    st.plotly_chart(fig_3d, width="stretch")
     st.caption(
         "Drag to rotate in 3D physical RAS millimeters. Notice how angled/oblique lumbar Axial T2 slabs visibly tilt "
         "to follow the natural lordotic curve of L4/L5 and L5/S1."
@@ -528,43 +610,28 @@ with t_hist:
         )
         fig_h.add_vrect(x0=lo_w, x1=hi_w, fillcolor="#38BDF8", opacity=0.18, line_width=1, line_color="#38BDF8")
         fig_h.update_layout(**DARK_PLOT_LAYOUT, height=360)
-        st.plotly_chart(fig_h, use_container_width=True)
+        st.plotly_chart(fig_h, width="stretch")
 
 with t_report:
     if blind_mode:
         st.info("🕶️ Blind Review Mode is active. Turn it off in the sidebar to reveal radiologist ground-truth grades.")
-    elif study_row is None:
+    elif diag_report is None:
         st.info("No external RSNA ground-truth CSV attached (Personal / Custom DICOM mode).")
     else:
-        grid = pd.DataFrame(index=[COND_SHORT[c] for c in CONDITIONS], columns=[LEVEL_SHORT[lvl] for lvl in LEVELS])
-        for c in CONDITIONS:
-            for lvl in LEVELS:
-                val = study_row.get(f"{c}_{lvl}", "Missing")
-                grid.loc[COND_SHORT[c], LEVEL_SHORT[lvl]] = str(val) if pd.notna(val) else "Missing"
-
-        def _color_cell(val: str) -> str:
-            if val == "Severe":
-                return "background-color: #7F1D1D; color: #FECACA; font-weight: 700;"
-            if val == "Moderate":
-                return "background-color: #78350F; color: #FDE68A; font-weight: 600;"
-            if val == "Normal/Mild":
-                return "background-color: #14532D; color: #BBF7D0;"
-            return "background-color: #1E293B; color: #94A3B8;"
-
-        st.dataframe(grid.style.map(_color_cell), use_container_width=True)
+        render_severity_matrix(diag_report)
         if not study_coords.empty:
             st.caption(f"Radiologist coordinate pinpoints ({len(study_coords)} annotations):")
             st.dataframe(
                 study_coords[["condition", "level", "severity", "series_id", "instance_number", "x", "y"]],
-                use_container_width=True,
+                width="stretch",
                 height=260,
             )
 
 with t_forensics:
     meta_rows = [v.metadata.to_dict() for v in study.volumes]
-    st.dataframe(pd.DataFrame(meta_rows), use_container_width=True)
+    st.dataframe(pd.DataFrame(meta_rows), width="stretch")
     if audit["issues"]:
         st.subheader("Audit Notices & Geometry Warnings")
-        st.dataframe(pd.DataFrame(audit["issues"]), use_container_width=True)
+        st.dataframe(pd.DataFrame(audit["issues"]), width="stretch")
     else:
         st.success("All physical geometry, RAS affine round-trip (< 1e-3 mm), and intensity invariants passed with 0 warnings.")
