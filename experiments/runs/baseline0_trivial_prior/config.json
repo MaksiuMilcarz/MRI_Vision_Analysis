@@ -1,0 +1,14 @@
+{
+  "run_id": "baseline0_trivial_prior",
+  "model_family": "0_trivial_prior",
+  "arch": "constant_class_prior",
+  "stage": "baseline",
+  "split_eval": "val",
+  "device": "cpu",
+  "accelerator_name": "Analytical Prior Floor",
+  "num_params_m": 0.0,
+  "best_epoch": 1,
+  "train_time_sec": 0.01,
+  "infer_ms_per_study": 0.0017,
+  "notes": "Zero-complexity floor predicting per-target training-set class frequencies (Laplace smoothing=1.0)."
+}

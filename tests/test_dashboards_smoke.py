@@ -38,6 +38,12 @@ def test_multipage_navigation_from_home() -> None:
         at.switch_page(str(REPO_ROOT / "app/pages/3_Case_Study_Diagnosis.py")).run()
         assert not at.exception, f"Switch to 3_Case_Study_Diagnosis.py failed: {at.exception}"
 
+    if (REPO_ROOT / "experiments/LEDGER.jsonl").is_file():
+        at.switch_page(str(REPO_ROOT / "app/pages/4_Training_Runs.py")).run()
+        assert not at.exception, f"Switch to 4_Training_Runs.py failed: {at.exception}"
+        at.switch_page(str(REPO_ROOT / "app/pages/5_Model_Comparison.py")).run()
+        assert not at.exception, f"Switch to 5_Model_Comparison.py failed: {at.exception}"
+
 
 @pytest.mark.skipif(not CURATED_READY, reason="Requires curated RSNA DICOM studies")
 def test_study_inspector_fast_pacs_3d_and_blind_quiz() -> None:
@@ -93,8 +99,9 @@ def test_runtime_detector_and_colab_mock_notebook() -> None:
     assert rt.device in ("cuda", "mps", "cpu")
     assert rt.cpu_cores >= 1
 
-    nb_path = REPO_ROOT / "notebooks/colab_and_local_m4_training_setup.ipynb"
-    assert nb_path.is_file()
-    nb = nbformat.read(nb_path, as_version=4)
-    nbformat.validate(nb)
-    assert len(nb.cells) >= 6
+    for nb_name in ("colab_and_local_m4_training_setup.ipynb", "colab_baselines_training.ipynb"):
+        nb_path = REPO_ROOT / "notebooks" / nb_name
+        assert nb_path.is_file()
+        nb = nbformat.read(nb_path, as_version=4)
+        nbformat.validate(nb)
+        assert len(nb.cells) >= 6

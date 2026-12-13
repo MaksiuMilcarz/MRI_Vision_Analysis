@@ -90,7 +90,7 @@ def detect_runtime() -> RuntimeInfo:
         vram_or_unified_gb=_get_system_ram_gb(),
         cpu_cores=cpu_cores,
         amp_dtype="float32",
-        recommended_num_workers=min(4, max(0, cpu_cores // 2)),
+        recommended_num_workers=0 if sys_name == "darwin" else min(4, max(0, cpu_cores // 2)),
         pin_memory=False,
         torch_installed=torch_ok,
     )

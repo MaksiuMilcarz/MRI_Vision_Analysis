@@ -59,9 +59,9 @@ with col2:
     st.subheader("🔬 2. Single-Study MRI Inspector")
     st.markdown(
         """
-        - **Synchronized Tri-Planar Viewer:** Sagittal T1, Sagittal T2/STIR, and Axial T2 with oblique sub-stack switcher, 3D scout lines, and **5-slice cine filmstrip**.
-        - **Interactive Diagnosis & Tools:** Built-in **Diagnosis Spotlight tab**, physical **`mm` ruler + line intensity profile**, **3D intersecting planes**, and **Blind Mode Quiz**!
-        - **Personal MRI Ready:** Point at your own DICOM folder (`data/private/my_mri/`).
+        - **60 FPS Cursor PACS Viewer:** Continuous real-time sliders, click-to-sync 3D crosshair, drag-on-image physical **`mm` ruler + live intensity profile**, and floating **🔍 magnifier loupe**.
+        - **Full-Res WebGL 3D Model:** 100% native DICOM resolution with `↑↓←→` arrow-key slice navigation & locked camera orbit.
+        - **Personal MRI Ready:** Drop your own DICOM folder into `data/private/my_mri/`.
         """
     )
     st.page_link("pages/2_Study_Inspector.py", label="Open Single-Study Inspector →", icon="🔬")
@@ -71,10 +71,32 @@ with col3:
     st.markdown(
         """
         - **10 Pre-Prepared Clinical Cases:** Healthy Normal, Focal Severe Canal, Multi-Level Cascade, Left & Right Radicular Foraminal, Bilateral Subarticular, Rare Upper Lumbar, Borderline Moderate, Multi-Level Moderate, and 8-Slab Oblique 3D!
-        - **Exact Issue Highlighting:** Glowing spotlight zones + **3× Magnified Zoom Lens** + synchronized cross-plane view + **Side-by-Side Healthy Spine Comparator** + plain-English explanations!
+        - **Exact Issue Highlighting:** Glowing spotlight zones + **Magnified Zoom Lens** + synchronized cross-plane + **Side-by-Side Healthy Spine Comparator** + plain-English explanations!
         """
     )
     st.page_link("pages/3_Case_Study_Diagnosis.py", label="Explore 10 Case Studies & Diagnosis →", icon="🩺")
+
+st.divider()
+mcol1, mcol2 = st.columns(2)
+with mcol1:
+    st.subheader("📈 4. Training Runs & Metrics")
+    st.markdown(
+        """
+        - Live epoch-by-epoch **Train vs. Val RSNA Weighted Log-Loss**, Macro F1, Severe Recall, and LR schedules.
+        - **25-Target Performance Heatmaps**, row-normalized Confusion Matrix, **Calibration Reliability Curve (ECE)**, Worst-K Validation Failures, and 1-click **Colab Google Drive Run Sync**.
+        """
+    )
+    st.page_link("pages/4_Training_Runs.py", label="Open Training Runs Inspector →", icon="📈")
+
+with mcol2:
+    st.subheader("🏆 5. Cross-Model Comparison Arena")
+    st.markdown(
+        """
+        - **Master Leaderboard** comparing Trivial Prior → Simple 2.5D CNN → Fine-Tuned Pretrained → RSNA 2-Stage SOTA → Foundation Backbones on the exact same frozen `val` split.
+        - **Accuracy-vs-Latency Pareto Frontier**, Multi-Run Curve Overlay, **25-Target Head-to-Head Diff Heatmap**, and **1,000-resample Paired Bootstrap Statistical Significance**!
+        """
+    )
+    st.page_link("pages/5_Model_Comparison.py", label="Open Model Comparison Arena →", icon="🏆")
 
 st.divider()
 

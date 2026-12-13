@@ -1,0 +1,2 @@
+epoch,train_loss,val_rsna_wll,val_plain_ll,val_accuracy,val_macro_f1,val_severe_recall,lr,epoch_sec
+1,1.04617,1.04617,0.69692,0.7187,0.2788,0.0,0.0,0.01
