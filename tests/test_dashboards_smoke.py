@@ -1,12 +1,15 @@
-"""End-to-end multipage Streamlit AppTest verification for Home and all 3 dashboard pages."""
+"""End-to-end multipage Streamlit AppTest, fast PACS/3D payload, runtime & notebook verification."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
+import nbformat
 import pytest
 from streamlit.testing.v1 import AppTest
+
+from src.core.runtime import detect_runtime
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EDA_READY = (REPO_ROOT / "eda/rsna_lumbar/summary.json").is_file()
@@ -29,7 +32,7 @@ def test_multipage_navigation_from_home() -> None:
     if CURATED_READY:
         at.switch_page(str(REPO_ROOT / "app/pages/2_Study_Inspector.py")).run()
         assert not at.exception, f"Switch to 2_Study_Inspector.py failed: {at.exception}"
-        assert len(at.tabs) == 6
+        assert len(at.tabs) == 4
 
     if CASES_JSON.is_file():
         at.switch_page(str(REPO_ROOT / "app/pages/3_Case_Study_Diagnosis.py")).run()
@@ -37,20 +40,18 @@ def test_multipage_navigation_from_home() -> None:
 
 
 @pytest.mark.skipif(not CURATED_READY, reason="Requires curated RSNA DICOM studies")
-def test_study_inspector_diagnosis_quiz_and_filmstrip() -> None:
+def test_study_inspector_fast_pacs_3d_and_blind_quiz() -> None:
     at = AppTest.from_file(REPO_ROOT / "app/pages/2_Study_Inspector.py", default_timeout=60)
     at.run()
     assert not at.exception, f"2_Study_Inspector.py raised exception: {at.exception}"
 
-    # Switch to Oblique preset + enable 5-slice cine filmstrip
+    # Switch to Oblique multi-stack preset
     preset_sb = next(sb for sb in at.sidebar.selectbox if sb.label == "Featured Case Preset")
     preset_sb.select("📐 Most Complex Oblique Multi-Stack Axial")
-    film_cb = next(cb for cb in at.sidebar.checkbox if "Filmstrip" in cb.label)
-    film_cb.set_value(True)
     at.run()
-    assert not at.exception, f"Oblique preset + filmstrip failed: {at.exception}"
+    assert not at.exception, f"Oblique preset failed: {at.exception}"
 
-    # Enable Blind Review Mode & submit Self-Quiz
+    # Enable Blind Review Mode + Self-Quiz
     blind_toggle = next(t for t in at.sidebar.toggle if "Blind" in t.label)
     blind_toggle.set_value(True)
     at.run()
@@ -75,7 +76,7 @@ def test_10_case_studies_integrity_and_diagnosis_page() -> None:
     at.run()
     assert not at.exception, f"3_Case_Study_Diagnosis.py raised exception: {at.exception}"
 
-    # Switch to Case 02 (Severe Focal Canal) & toggle Compare vs. Healthy Spine!
+    # Switch to Case 02 & toggle Compare vs. Healthy Spine
     case_sb = next(sb for sb in at.sidebar.selectbox if sb.label == "Select Case Study")
     case_sb.select_index(1)
     at.run()
@@ -85,3 +86,15 @@ def test_10_case_studies_integrity_and_diagnosis_page() -> None:
     cmp_cb.set_value(True)
     at.run()
     assert not at.exception, f"Healthy Spine comparison toggle failed: {at.exception}"
+
+
+def test_runtime_detector_and_colab_mock_notebook() -> None:
+    rt = detect_runtime()
+    assert rt.device in ("cuda", "mps", "cpu")
+    assert rt.cpu_cores >= 1
+
+    nb_path = REPO_ROOT / "notebooks/colab_and_local_m4_training_setup.ipynb"
+    assert nb_path.is_file()
+    nb = nbformat.read(nb_path, as_version=4)
+    nbformat.validate(nb)
+    assert len(nb.cells) >= 6

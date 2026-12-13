@@ -1,14 +1,20 @@
-"""Radiology windowing, mm-scaled Plotly slice plots, issue spotlights, filmstrips & 3D planes."""
+"""Fast radiology windowing, compact PNG Plotly slice plots, markdown image renderer & 3D helpers."""
 
 from __future__ import annotations
 
+import base64
+import io
 import json
+import re
+import shutil
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
+import plotly
 import plotly.graph_objects as go
+from PIL import Image
 from plotly.subplots import make_subplots
 from scipy.ndimage import map_coordinates
 
@@ -38,11 +44,46 @@ DARK_PLOT_LAYOUT: dict[str, Any] = {
     "font": {"color": "#E2E8F0"},
 }
 
+_MD_IMG_RE = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
+
+
+def ensure_static_plotly_js(repo_root: Path) -> str:
+    """Ensure local `app/static/plotly.min.js` exists for cached offline localhost loading."""
+    target = repo_root / "app" / "static" / "plotly.min.js"
+    if not target.is_file():
+        src = Path(plotly.__file__).parent / "package_data" / "plotly.min.js"
+        if src.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, target)
+    return "/app/static/plotly.min.js"
+
+
+def render_markdown_with_local_images(md_text: str, base_dir: Path, st_module: Any) -> None:
+    """Render Markdown containing relative `![caption](path)` links using native `st.image`."""
+    pos = 0
+    for match in _MD_IMG_RE.finditer(md_text):
+        chunk = md_text[pos : match.start()].strip()
+        if chunk:
+            st_module.markdown(chunk)
+        caption = match.group(1).strip()
+        rel_path = match.group(2).strip()
+        img_path = (base_dir / rel_path).resolve()
+        if img_path.is_file():
+            st_module.image(str(img_path), caption=caption or None, width="stretch")
+        else:
+            st_module.warning(f"Image not found: `{rel_path}`")
+        pos = match.end()
+    tail = md_text[pos:].strip()
+    if tail:
+        st_module.markdown(tail)
+
 
 def compute_preset_window(img: np.ndarray, preset: str) -> tuple[float, float]:
-    """Compute `(center, width)` in native intensity units for a named radiology preset."""
+    """Compute `(center, width)` in native intensity units using fast stride-subsampled percentiles."""
     p_lo, p_hi = WINDOW_PRESETS.get(preset, (1.0, 99.0))
-    lo, hi = np.percentile(img, [p_lo, p_hi])
+    flat = img.ravel()
+    step = max(1, flat.size // 32768)
+    lo, hi = np.percentile(flat[::step], [p_lo, p_hi])
     width = max(float(hi - lo), 1e-3)
     center = float((lo + hi) / 2.0)
     return center, width
@@ -57,9 +98,24 @@ def apply_window_level(
     """Apply clinical Window/Level transform producing `[0, 1]` float32 image."""
     w = max(float(width), 1e-3)
     lo = float(center) - w / 2.0
-    hi = float(center) + w / 2.0
-    norm = np.clip((img.astype(np.float32) - lo) / (hi - lo), 0.0, 1.0)
+    inv_span = np.float32(1.0 / w)
+    norm = np.clip((img.astype(np.float32, copy=False) - np.float32(lo)) * inv_span, 0.0, 1.0)
     return 1.0 - norm if invert else norm
+
+
+def encode_gray_png_data_uri(img_norm_01: np.ndarray) -> str:
+    """Encode a `[0, 1]` float image into a fast, compact grayscale base64 JPEG (~25x smaller than Heatmap JSON)."""
+    arr_u8 = np.clip(img_norm_01 * 255.0, 0.0, 255.0).astype(np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(arr_u8, mode="L").save(buf, format="JPEG", quality=92)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def encode_gray_webp_b64(img_u8: np.ndarray, quality: int = 88) -> str:
+    """Encode a `uint8` grayscale slice into a fast base64 JPEG frame for 60 FPS canvas streaming."""
+    buf = io.BytesIO()
+    Image.fromarray(img_u8, mode="L").save(buf, format="JPEG", quality=quality)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
 def sample_line_profile(
@@ -97,30 +153,39 @@ def make_mri_slice_figure(
     spotlight_mm: tuple[float, float, float, str, str] | None = None,
     height: int = 440,
 ) -> go.Figure:
-    """Render an interactive physical-mm-scaled 2D MRI slice with clinical overlays.
-
-    `spotlight_mm` is `(cx_px, cy_px, radius_mm, hex_color, label)` to highlight a pathology zone.
-    """
+    """Render a fast, compact PNG-backed physical-mm-scaled 2D MRI slice with clinical overlays."""
     img_raw = vol.volume[slice_idx]
     img_disp = apply_window_level(img_raw, center=center, width=width, invert=invert)
     rows, cols = img_disp.shape
     dy, dx = vol.spacing_mm[1], vol.spacing_mm[2]
-
-    x_mm = np.arange(cols, dtype=np.float64) * dx
-    y_mm = np.arange(rows, dtype=np.float64) * dy
+    max_x_mm, max_y_mm = float(cols) * dx, float(rows) * dy
 
     fig = go.Figure()
+    # Lightweight invisible bounds trace keeps exact mm axes and Plotly zoom/pan instant
     fig.add_trace(
-        go.Heatmap(
-            z=img_disp,
-            x=x_mm,
-            y=y_mm,
-            colorscale="Gray",
-            zmin=0.0,
-            zmax=1.0,
-            showscale=False,
-            hovertemplate="X: %{x:.1f} mm<br>Y: %{y:.1f} mm<br>Norm: %{z:.2f}<extra></extra>",
+        go.Scatter(
+            x=[0.0, max_x_mm],
+            y=[0.0, max_y_mm],
+            mode="markers",
+            marker={"opacity": 0.0, "size": 1},
+            showlegend=False,
+            hoverinfo="skip",
         )
+    )
+    fig.add_layout_image(
+        {
+            "source": encode_gray_png_data_uri(img_disp),
+            "xref": "x",
+            "yref": "y",
+            "x": 0.0,
+            "y": 0.0,
+            "sizex": max_x_mm,
+            "sizey": max_y_mm,
+            "sizing": "stretch",
+            "xanchor": "left",
+            "yanchor": "top",
+            "layer": "below",
+        }
     )
 
     if spotlight_mm is not None:
@@ -239,10 +304,10 @@ def make_mri_slice_figure(
         title={"text": title, "font": {"size": 13}},
         height=height,
         margin={"l": 36, "r": 12, "t": 36, "b": 34},
-        xaxis={"title": "mm", "showgrid": False, "zeroline": False},
+        xaxis={"title": "mm", "range": [0.0, max_x_mm], "showgrid": False, "zeroline": False},
         yaxis={
             "title": "mm",
-            "autorange": "reversed",
+            "range": [max_y_mm, 0.0],
             "scaleanchor": "x",
             "scaleratio": 1,
             "showgrid": False,
@@ -265,7 +330,7 @@ def make_zoom_spotlight_figure(
     local_contrast_boost: bool = True,
     height: int = 440,
 ) -> go.Figure:
-    """Render an interactive magnified ROI zoom-in spotlight centered on an issue."""
+    """Render a fast PNG-backed magnified ROI zoom-in spotlight centered on an issue."""
     img_raw = vol.volume[slice_idx]
     h, w = img_raw.shape
     dy, dx = vol.spacing_mm[1], vol.spacing_mm[2]
@@ -276,30 +341,44 @@ def make_zoom_spotlight_figure(
     y0, y1 = max(0, int(round(fy)) - half_y), min(h, int(round(fy)) + half_y)
     crop = img_raw[y0:y1, x0:x1]
 
-    if local_contrast_boost:
-        c, w_val = compute_preset_window(crop, "CSF / Canal Boost")
-    else:
-        c, w_val = compute_preset_window(img_raw, "Auto (P1–P99)")
+    c, w_val = (
+        compute_preset_window(crop, "CSF / Canal Boost")
+        if local_contrast_boost
+        else compute_preset_window(img_raw, "Auto (P1–P99)")
+    )
     disp = apply_window_level(crop, c, w_val)
 
-    x_mm = np.arange(x0, x1, dtype=np.float64) * dx
-    y_mm = np.arange(y0, y1, dtype=np.float64) * dy
+    x0_mm, x1_mm = float(x0) * dx, float(x1) * dx
+    y0_mm, y1_mm = float(y0) * dy, float(y1) * dy
     cx_mm, cy_mm = fx * dx, fy * dy
     gx, gy = _circle_xy(cx_mm, cy_mm, radius_mm)
     rgb = tuple(int(color.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4))
 
     fig = go.Figure()
     fig.add_trace(
-        go.Heatmap(
-            z=disp,
-            x=x_mm,
-            y=y_mm,
-            colorscale="Gray",
-            zmin=0.0,
-            zmax=1.0,
-            showscale=False,
-            hovertemplate="X: %{x:.1f} mm<br>Y: %{y:.1f} mm<extra></extra>",
+        go.Scatter(
+            x=[x0_mm, x1_mm],
+            y=[y0_mm, y1_mm],
+            mode="markers",
+            marker={"opacity": 0.0, "size": 1},
+            showlegend=False,
+            hoverinfo="skip",
         )
+    )
+    fig.add_layout_image(
+        {
+            "source": encode_gray_png_data_uri(disp),
+            "xref": "x",
+            "yref": "y",
+            "x": x0_mm,
+            "y": y0_mm,
+            "sizex": x1_mm - x0_mm,
+            "sizey": y1_mm - y0_mm,
+            "sizing": "stretch",
+            "xanchor": "left",
+            "yanchor": "top",
+            "layer": "below",
+        }
     )
     fig.add_trace(
         go.Scatter(
@@ -326,10 +405,10 @@ def make_zoom_spotlight_figure(
         title={"text": f"🔍 Magnified Spotlight — {label}", "font": {"size": 13}},
         height=height,
         margin={"l": 36, "r": 12, "t": 36, "b": 34},
-        xaxis={"title": "mm", "showgrid": False, "zeroline": False},
+        xaxis={"title": "mm", "range": [x0_mm, x1_mm], "showgrid": False, "zeroline": False},
         yaxis={
             "title": "mm",
-            "autorange": "reversed",
+            "range": [y1_mm, y0_mm],
             "scaleanchor": "x",
             "scaleratio": 1,
             "showgrid": False,
@@ -362,7 +441,7 @@ def make_slice_filmstrip_figure(
     for col_i, s_idx in enumerate(indices, start=1):
         img = apply_window_level(vol.volume[s_idx], center, width, invert=invert)
         fig.add_trace(
-            go.Heatmap(z=img, colorscale="Gray", zmin=0.0, zmax=1.0, showscale=False, hoverinfo="skip"),
+            go.Heatmap(z=img[::2, ::2], colorscale="Gray", zmin=0.0, zmax=1.0, showscale=False, hoverinfo="skip"),
             row=1,
             col=col_i,
         )
@@ -393,7 +472,7 @@ def make_3d_intersecting_planes_figure(
     ]:
         if vol is None or vol.shape[0] == 0:
             continue
-        ds = max(2, max(vol.shape[1], vol.shape[2]) // 96)
+        ds = max(2, max(vol.shape[1], vol.shape[2]) // 84)
         x, y, z, img = slice_corner_grid_ras(vol, idx, downsample=ds)
         c, w = compute_preset_window(img, "Auto (P1–P99)")
         norm = apply_window_level(img, c, w)
@@ -500,6 +579,7 @@ def load_eda_artifacts(
 
     report_path = eda_dir / "report.md"
     bundle["report_md"] = report_path.read_text(encoding="utf-8") if report_path.is_file() else ""
+    bundle["eda_dir"] = eda_dir
     bundle["figures_dir"] = eda_dir / "figures"
 
     cases_path = eda_dir / "case_studies" / "case_studies.json"

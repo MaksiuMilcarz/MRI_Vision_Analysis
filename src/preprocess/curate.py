@@ -28,6 +28,22 @@ CONDITIONS: tuple[str, ...] = (
 
 LEVELS: tuple[str, ...] = ("l1_l2", "l2_l3", "l3_l4", "l4_l5", "l5_s1")
 
+COND_SHORT: dict[str, str] = {
+    "spinal_canal_stenosis": "Spinal Canal",
+    "left_neural_foraminal_narrowing": "L Neural Foraminal",
+    "right_neural_foraminal_narrowing": "R Neural Foraminal",
+    "left_subarticular_stenosis": "L Subarticular",
+    "right_subarticular_stenosis": "R Subarticular",
+}
+
+LEVEL_SHORT: dict[str, str] = {
+    "l1_l2": "L1/L2",
+    "l2_l3": "L2/L3",
+    "l3_l4": "L3/L4",
+    "l4_l5": "L4/L5",
+    "l5_s1": "L5/S1",
+}
+
 TARGET_COLUMNS: tuple[str, ...] = tuple(f"{c}_{lvl}" for c in CONDITIONS for lvl in LEVELS)
 
 SEVERITY_MAP: dict[str, int] = {

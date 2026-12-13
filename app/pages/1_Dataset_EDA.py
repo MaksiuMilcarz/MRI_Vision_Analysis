@@ -15,9 +15,12 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from app.components.viewer_utils import DARK_PLOT_LAYOUT, load_eda_artifacts
-from eda.rsna_lumbar.plots import COND_SHORT, LEVEL_SHORT
-from src.preprocess.curate import CONDITIONS, LEVELS
+from app.components.viewer_utils import (
+    DARK_PLOT_LAYOUT,
+    load_eda_artifacts,
+    render_markdown_with_local_images,
+)
+from src.preprocess.curate import COND_SHORT, CONDITIONS, LEVEL_SHORT, LEVELS
 
 st.set_page_config(page_title="Dataset & EDA Intelligence", page_icon="📊", layout="wide")
 st.title("📊 Dataset & EDA Intelligence — Original vs. Curated RSNA Lumbar MRI")
@@ -70,37 +73,41 @@ with tab_orig:
     k5.metric("Severe Label Rate", f"{orig_stats['overall_pct_severe']:.2f}%")
     k6.metric("Missing Labels", f"{orig_stats['overall_pct_missing']:.2f}%")
 
-    st.subheader("1. Interactive 25-Target Pathology & ML Imbalance Matrix")
-    metric_choice = st.radio(
-        "Heatmap Metric",
-        options=[
-            ("pct_severe", "% Severe"),
-            ("pct_moderate", "% Moderate"),
-            ("pct_normal", "% Normal/Mild"),
-            ("pct_missing", "% Missing / NaN"),
-            ("imbalance_ratio_nm_to_sev", "Imbalance Ratio (Normal/Mild : Severe)"),
-            ("rec_weight_severe", "Recommended ML Loss Weight (Severe, inv-sqrt)"),
-        ],
-        format_func=lambda x: x[1],
-        horizontal=True,
-    )
-    metric_col, metric_label = metric_choice
+    @st.fragment
+    def _render_heatmap_fragment() -> None:
+        st.subheader("1. Interactive 25-Target Pathology & ML Imbalance Matrix")
+        metric_choice = st.radio(
+            "Heatmap Metric",
+            options=[
+                ("pct_severe", "% Severe"),
+                ("pct_moderate", "% Moderate"),
+                ("pct_normal", "% Normal/Mild"),
+                ("pct_missing", "% Missing / NaN"),
+                ("imbalance_ratio_nm_to_sev", "Imbalance Ratio (Normal/Mild : Severe)"),
+                ("rec_weight_severe", "Recommended ML Loss Weight (Severe, inv-sqrt)"),
+            ],
+            format_func=lambda x: x[1],
+            horizontal=True,
+        )
+        metric_col, metric_label = metric_choice
 
-    piv = target_orig.pivot(index="condition", columns="level", values=metric_col)
-    piv = piv.reindex(index=list(CONDITIONS), columns=list(LEVELS))
-    piv.index = [COND_SHORT[c] for c in piv.index]
-    piv.columns = [LEVEL_SHORT[lvl] for lvl in piv.columns]
+        piv = target_orig.pivot(index="condition", columns="level", values=metric_col)
+        piv = piv.reindex(index=list(CONDITIONS), columns=list(LEVELS))
+        piv.index = [COND_SHORT[c] for c in piv.index]
+        piv.columns = [LEVEL_SHORT[lvl] for lvl in piv.columns]
 
-    fig_hm = px.imshow(
-        piv,
-        text_auto=".2f",
-        color_continuous_scale="RdYlBu_r" if metric_col != "pct_normal" else "Greens",
-        aspect="auto",
-        labels={"x": "Lumbar Disc Level", "y": "Condition", "color": metric_label},
-        title=f"Original Dataset — {metric_label}",
-    )
-    fig_hm.update_layout(**DARK_PLOT_LAYOUT, height=380)
-    st.plotly_chart(fig_hm, width="stretch")
+        fig_hm = px.imshow(
+            piv,
+            text_auto=".2f",
+            color_continuous_scale="RdYlBu_r" if metric_col != "pct_normal" else "Greens",
+            aspect="auto",
+            labels={"x": "Lumbar Disc Level", "y": "Condition", "color": metric_label},
+            title=f"Original Dataset — {metric_label}",
+        )
+        fig_hm.update_layout(**DARK_PLOT_LAYOUT, height=380)
+        st.plotly_chart(fig_hm, width="stretch")
+
+    _render_heatmap_fragment()
 
     c_left, c_right = st.columns(2)
     with c_left:
@@ -417,58 +424,56 @@ with tab_cur:
         fig_comp.update_layout(**DARK_PLOT_LAYOUT, height=380)
         st.plotly_chart(fig_comp, width="stretch")
 
-    # Interactive ML Loss-Weight Simulator
-    st.subheader("🎛️ Interactive ML Class-Weight Simulator (Curated Dataset)")
-    sim_alpha = st.slider(
-        "Inverse-Frequency Exponent α (0.0 = unweighted, 0.5 = inverse-sqrt, 1.0 = full inverse frequency)",
-        min_value=0.0,
-        max_value=1.0,
-        value=0.5,
-        step=0.05,
-    )
-    sim_df = target_cur.copy()
-    sim_df["sim_weight_severe"] = np.power(
-        np.maximum(sim_df["n_normal"], 1) / np.maximum(sim_df["n_severe"], 1), sim_alpha
-    ).round(2)
-    sim_df["eff_sev_gradient_share_pct"] = (
-        100.0
-        * (sim_df["n_severe"] * sim_df["sim_weight_severe"])
-        / (sim_df["n_normal"] + sim_df["n_moderate"] + sim_df["n_severe"] * sim_df["sim_weight_severe"])
-    ).round(1)
+    @st.fragment
+    def _render_weight_simulator() -> None:
+        st.subheader("🎛️ Interactive ML Class-Weight Simulator (Curated Dataset)")
+        sim_alpha = st.slider(
+            "Inverse-Frequency Exponent α (0.0 = unweighted, 0.5 = inverse-sqrt, 1.0 = full inverse frequency)",
+            min_value=0.0,
+            max_value=1.0,
+            value=0.5,
+            step=0.05,
+        )
+        sim_df = target_cur.copy()
+        sim_df["sim_weight_severe"] = np.power(
+            np.maximum(sim_df["n_normal"], 1) / np.maximum(sim_df["n_severe"], 1), sim_alpha
+        ).round(2)
 
-    sim_l, sim_r = st.columns(2)
-    with sim_l:
-        piv_w = sim_df.pivot(index="condition", columns="level", values="sim_weight_severe").reindex(
-            index=list(CONDITIONS), columns=list(LEVELS)
-        )
-        piv_w.index = [COND_SHORT[c] for c in piv_w.index]
-        piv_w.columns = [LEVEL_SHORT[lvl] for lvl in piv_w.columns]
-        fig_w = px.imshow(
-            piv_w,
-            text_auto=".1f",
-            color_continuous_scale="Plasma",
-            title=f"Simulated Severe Loss Multiplier (α = {sim_alpha:.2f})",
-        )
-        fig_w.update_layout(**DARK_PLOT_LAYOUT, height=360)
-        st.plotly_chart(fig_w, width="stretch")
+        sim_l, sim_r = st.columns(2)
+        with sim_l:
+            piv_w = sim_df.pivot(index="condition", columns="level", values="sim_weight_severe").reindex(
+                index=list(CONDITIONS), columns=list(LEVELS)
+            )
+            piv_w.index = [COND_SHORT[c] for c in piv_w.index]
+            piv_w.columns = [LEVEL_SHORT[lvl] for lvl in piv_w.columns]
+            fig_w = px.imshow(
+                piv_w,
+                text_auto=".1f",
+                color_continuous_scale="Plasma",
+                title=f"Simulated Severe Loss Multiplier (α = {sim_alpha:.2f})",
+            )
+            fig_w.update_layout(**DARK_PLOT_LAYOUT, height=360)
+            st.plotly_chart(fig_w, width="stretch")
 
-    with sim_r:
-        t_comp = target_orig[["target", "pct_severe"]].rename(columns={"pct_severe": "Original % Severe"}).merge(
-            target_cur[["target", "pct_severe"]].rename(columns={"pct_severe": "Curated % Severe"}), on="target"
-        )
-        fig_boost = px.scatter(
-            t_comp,
-            x="Original % Severe",
-            y="Curated % Severe",
-            hover_name="target",
-            title="Per-Target Severe Rate Lift (2.0–2.7× on Upper Lumbar)",
-        )
-        max_v = max(t_comp["Curated % Severe"].max(), t_comp["Original % Severe"].max()) * 1.05
-        fig_boost.add_trace(
-            go.Scatter(x=[0, max_v], y=[0, max_v], mode="lines", line={"dash": "dash", "color": "#64748B"}, name="1:1 No Lift")
-        )
-        fig_boost.update_layout(**DARK_PLOT_LAYOUT, height=360)
-        st.plotly_chart(fig_boost, width="stretch")
+        with sim_r:
+            t_comp = target_orig[["target", "pct_severe"]].rename(columns={"pct_severe": "Original % Severe"}).merge(
+                target_cur[["target", "pct_severe"]].rename(columns={"pct_severe": "Curated % Severe"}), on="target"
+            )
+            fig_boost = px.scatter(
+                t_comp,
+                x="Original % Severe",
+                y="Curated % Severe",
+                hover_name="target",
+                title="Per-Target Severe Rate Lift (2.0–2.7× on Upper Lumbar)",
+            )
+            max_v = max(t_comp["Curated % Severe"].max(), t_comp["Original % Severe"].max()) * 1.05
+            fig_boost.add_trace(
+                go.Scatter(x=[0, max_v], y=[0, max_v], mode="lines", line={"dash": "dash", "color": "#64748B"}, name="1:1 No Lift")
+            )
+            fig_boost.update_layout(**DARK_PLOT_LAYOUT, height=360)
+            st.plotly_chart(fig_boost, width="stretch")
+
+    _render_weight_simulator()
 
     st.subheader("Frozen Patient-Level Splits & Visual Evidence Gallery")
     split_ct = (
@@ -545,7 +550,7 @@ with tab_explorer:
     st.caption("Copy any curated `study_id` above to inspect it in full tri-planar 3D detail inside **Single-Study Inspector**.")
 
 # ======================================================================================
-# TAB 5: FULL REPORT
+# TAB 5: FULL REPORT (NATIVE LOCAL IMAGE RENDERING — ZERO BROKEN LINKS!)
 # ======================================================================================
 with tab_report:
-    st.markdown(bundle["report_md"])
+    render_markdown_with_local_images(bundle["report_md"], bundle["eda_dir"], st)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -142,23 +143,28 @@ def infer_sequence(
     return "unknown"
 
 
+def _fast_sample_1d(arr: np.ndarray, max_samples: int = 65536) -> np.ndarray:
+    """Stride-subsample large 3D volumes for sub-millisecond percentile & SNR stats."""
+    flat = arr.ravel()
+    step = max(1, flat.size // max_samples)
+    return flat[::step]
+
+
 def _estimate_snr(volume: np.ndarray) -> float | None:
     """Robust foreground-to-background SNR proxy using border noise & upper-quartile tissue."""
     if volume.size == 0:
         return None
-    finite = volume[np.isfinite(volume)]
+    sample = _fast_sample_1d(volume)
+    finite = sample[np.isfinite(sample)]
     if finite.size < 64:
         return None
-    p10 = float(np.percentile(finite, 10))
-    p50 = float(np.percentile(finite, 50))
-    p95 = float(np.percentile(finite, 95))
+    p10, p50, p95 = [float(x) for x in np.percentile(finite, [10, 50, 95])]
     bg = finite[finite <= p10]
     fg = finite[(finite >= p50) & (finite <= p95)]
     if bg.size < 16 or fg.size < 16:
         return None
     noise_std = float(np.std(bg))
     if noise_std < 1e-6:
-        # Quantized/zero-padded background fallback: use MAD of lower 20%
         p20 = float(np.percentile(finite, 20))
         low = finite[finite <= p20]
         mad = float(np.median(np.abs(low - np.median(low)))) * 1.4826
@@ -459,7 +465,7 @@ def _build_volume_from_cluster(
                     message="All voxel intensities are constant (blank/corrupted scan).",
                 )
             )
-        p01, p50, p99 = [float(x) for x in np.percentile(vol_arr, [1, 50, 99])]
+        p01, p50, p99 = [float(x) for x in np.percentile(_fast_sample_1d(vol_arr), [1, 50, 99])]
         snr = _estimate_snr(vol_arr)
     else:
         vol_arr = np.empty((0, rep.rows, rep.cols), dtype=np.float32)
@@ -531,11 +537,27 @@ def load_dicom_series(
 
     records: list[_SliceRecord] = []
     decode_errors: list[str] = []
-    for fpath in files:
+
+    def _read_one(fpath: Path) -> tuple[_SliceRecord | None, str | None]:
         try:
-            records.append(read_dicom_slice(fpath, load_pixels=load_pixels))
+            return read_dicom_slice(fpath, load_pixels=load_pixels), None
         except Exception as exc:  # noqa: BLE001
-            decode_errors.append(f"{fpath.name}: {type(exc).__name__}")
+            return None, f"{fpath.name}: {type(exc).__name__}"
+
+    if load_pixels and len(files) >= 6:
+        with ThreadPoolExecutor(max_workers=min(8, len(files))) as pool:
+            for rec, err in pool.map(_read_one, files):
+                if rec is not None:
+                    records.append(rec)
+                elif err is not None:
+                    decode_errors.append(err)
+    else:
+        for fpath in files:
+            rec, err = _read_one(fpath)
+            if rec is not None:
+                records.append(rec)
+            elif err is not None:
+                decode_errors.append(err)
 
     if not records:
         return []
@@ -608,16 +630,31 @@ def load_dicom_study(
     series_dirs = [d for d in subdirs if list_dicom_files(d)]
 
     if series_dirs:
-        for sdir in series_dirs:
-            sid = sdir.name
-            vols = load_dicom_series(
-                series_dir=sdir,
-                study_id=stid,
-                series_id=sid,
-                external_description=desc_map.get(sid),
-                load_pixels=load_pixels,
-            )
-            study.volumes.extend(vols)
+        if load_pixels and len(series_dirs) > 1:
+            def _load_one_dir(sdir: Path) -> list[CanonicalVolume]:
+                sid = sdir.name
+                return load_dicom_series(
+                    series_dir=sdir,
+                    study_id=stid,
+                    series_id=sid,
+                    external_description=desc_map.get(sid),
+                    load_pixels=load_pixels,
+                )
+
+            with ThreadPoolExecutor(max_workers=min(4, len(series_dirs))) as pool:
+                for vols in pool.map(_load_one_dir, series_dirs):
+                    study.volumes.extend(vols)
+        else:
+            for sdir in series_dirs:
+                sid = sdir.name
+                vols = load_dicom_series(
+                    series_dir=sdir,
+                    study_id=stid,
+                    series_id=sid,
+                    external_description=desc_map.get(sid),
+                    load_pixels=load_pixels,
+                )
+                study.volumes.extend(vols)
     else:
         # Handle arbitrary nested/flat personal hospital DICOM exports grouped by SeriesInstanceUID
         all_dicoms = [p for p in sorted(study_path.rglob("*")) if is_dicom_file(p)]

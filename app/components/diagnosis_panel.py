@@ -12,11 +12,10 @@ from app.components.viewer_utils import (
     make_mri_slice_figure,
     make_zoom_spotlight_figure,
 )
-from eda.rsna_lumbar.plots import COND_SHORT, LEVEL_SHORT
 from src.core.diagnosis import StudyDiagnosisReport
 from src.core.geometry import compute_scout_line
 from src.core.schema import CanonicalStudy
-from src.preprocess.curate import CONDITIONS, LEVELS
+from src.preprocess.curate import COND_SHORT, CONDITIONS, LEVEL_SHORT, LEVELS
 
 
 def render_severity_matrix(diag: StudyDiagnosisReport) -> None:
@@ -38,65 +37,16 @@ def render_severity_matrix(diag: StudyDiagnosisReport) -> None:
     st.dataframe(grid.style.map(_color_cell), width="stretch")
 
 
-def render_diagnosis_spotlight_panel(
+@st.fragment
+def _render_spotlight_fragment(
     study: CanonicalStudy,
     diag: StudyDiagnosisReport,
-    healthy_ref_study: CanonicalStudy | None = None,
-    default_finding_idx: int = 0,
-    key_prefix: str = "diag",
+    healthy_ref_study: CanonicalStudy | None,
+    default_finding_idx: int,
+    key_prefix: str,
 ) -> None:
-    """Render plain-English clinical diagnosis + exact interactive highlighted spotlight & zoom lens."""
-    sev = diag.overall_severity
-    if sev == "Severe":
-        st.error(f"### 🔴 {diag.headline}")
-    elif sev == "Moderate":
-        st.warning(f"### 🟠 {diag.headline}")
-    else:
-        st.success(f"### 🟢 {diag.headline}")
-
-    st.markdown(diag.plain_english_summary)
-    st.caption(f"ℹ️ {diag.disclaimer}")
-
-    # Quick clinical KPIs
-    d1, d2, d3, d4 = st.columns(4)
-    d1.metric("Overall Grade", diag.overall_severity)
-    d2.metric("Severe Findings", f"{diag.n_severe}")
-    d3.metric("Moderate Findings", f"{diag.n_moderate}")
-    d4.metric("Healthy Levels", ", ".join(diag.normal_levels) if diag.normal_levels else "None")
-
+    """Isolated Streamlit fragment so switching issues/zoom never reruns the rest of the page."""
     localized = [f for f in diag.findings if f.slice_idx is not None]
-
-    if not localized:
-        st.success(
-            "No Moderate or Severe pathology regions to highlight — all five lumbar levels are Normal/Mild! "
-            "Showing center sagittal & axial anatomy as a clean healthy reference."
-        )
-        sags = [v for v in study.by_plane("sagittal") if v.metadata.sequence != "T1"] or study.by_plane("sagittal")
-        axials = study.by_plane("axial")
-        c1, c2 = st.columns(2)
-        if sags:
-            sv = sags[0]
-            si = sv.shape[0] // 2
-            wc, ww = compute_preset_window(sv.volume[si], "Auto (P1–P99)")
-            c1.plotly_chart(
-                make_mri_slice_figure(sv, si, wc, ww, title="Healthy Sagittal T2 Reference (Clear CSF Column)"),
-                width="stretch",
-                key=f"{key_prefix}_healthy_sag",
-            )
-        if axials:
-            av = axials[len(axials) // 2]
-            ai = av.shape[0] // 2
-            wc, ww = compute_preset_window(av.volume[ai], "Auto (P1–P99)")
-            c2.plotly_chart(
-                make_mri_slice_figure(av, ai, wc, ww, title="Healthy Axial T2 Reference (Open Bright Thecal Sac)"),
-                width="stretch",
-                key=f"{key_prefix}_healthy_ax",
-            )
-        st.subheader("5 × 5 Lumbar Level Report Card")
-        render_severity_matrix(diag)
-        return
-
-    # Interactive Issue Spotlight Selector + Zoom & Healthy Comparison controls
     st.subheader("🎯 Interactive Issue Spotlight & Magnified Lens")
     f_labels = [
         f"{'🔴' if f.severity == 'Severe' else '🟠'} {f.severity} — {f.condition_title} @ {f.level_label} ({(f.plane or 'MRI').title()})"
@@ -125,7 +75,6 @@ def render_diagnosis_spotlight_panel(
     main_vol, main_idx = find_volume_for_finding(study, finding, cross=False)
     cross_vol, cross_idx = find_volume_for_finding(study, finding, cross=True)
 
-    # Plain-English card right above the highlighted images
     st.info(
         f"{finding.plain_description}\n\n"
         f"- **What to spot inside the highlighted circle:** {finding.what_to_look_for}\n"
@@ -193,7 +142,6 @@ def render_diagnosis_spotlight_panel(
             else:
                 st.info("No orthogonal cross-plane series available.")
 
-        # Optional Side-by-Side Healthy Normal Spine Comparison!
         if compare_healthy and healthy_ref_study is not None:
             st.subheader("💚 Side-by-Side Comparison: This Study vs. Healthy Normal Lumbar Spine (Case 01)")
             target_plane = main_vol.metadata.plane
@@ -242,6 +190,66 @@ def render_diagnosis_spotlight_panel(
                         width="stretch",
                         key=f"{key_prefix}_cmp_ref_{sel_i}",
                     )
+
+
+def render_diagnosis_spotlight_panel(
+    study: CanonicalStudy,
+    diag: StudyDiagnosisReport,
+    healthy_ref_study: CanonicalStudy | None = None,
+    default_finding_idx: int = 0,
+    key_prefix: str = "diag",
+) -> None:
+    """Render plain-English clinical diagnosis + exact interactive highlighted spotlight & zoom lens."""
+    sev = diag.overall_severity
+    if sev == "Severe":
+        st.error(f"### 🔴 {diag.headline}")
+    elif sev == "Moderate":
+        st.warning(f"### 🟠 {diag.headline}")
+    else:
+        st.success(f"### 🟢 {diag.headline}")
+
+    st.markdown(diag.plain_english_summary)
+    st.caption(f"ℹ️ {diag.disclaimer}")
+
+    d1, d2, d3, d4 = st.columns(4)
+    d1.metric("Overall Grade", diag.overall_severity)
+    d2.metric("Severe Findings", f"{diag.n_severe}")
+    d3.metric("Moderate Findings", f"{diag.n_moderate}")
+    d4.metric("Healthy Levels", ", ".join(diag.normal_levels) if diag.normal_levels else "None")
+
+    localized = [f for f in diag.findings if f.slice_idx is not None]
+
+    if not localized:
+        st.success(
+            "No Moderate or Severe pathology regions to highlight — all five lumbar levels are Normal/Mild! "
+            "Showing center sagittal & axial anatomy as a clean healthy reference."
+        )
+        sags = [v for v in study.by_plane("sagittal") if v.metadata.sequence != "T1"] or study.by_plane("sagittal")
+        axials = study.by_plane("axial")
+        c1, c2 = st.columns(2)
+        if sags:
+            sv = sags[0]
+            si = sv.shape[0] // 2
+            wc, ww = compute_preset_window(sv.volume[si], "Auto (P1–P99)")
+            c1.plotly_chart(
+                make_mri_slice_figure(sv, si, wc, ww, title="Healthy Sagittal T2 Reference (Clear CSF Column)"),
+                width="stretch",
+                key=f"{key_prefix}_healthy_sag",
+            )
+        if axials:
+            av = axials[len(axials) // 2]
+            ai = av.shape[0] // 2
+            wc, ww = compute_preset_window(av.volume[ai], "Auto (P1–P99)")
+            c2.plotly_chart(
+                make_mri_slice_figure(av, ai, wc, ww, title="Healthy Axial T2 Reference (Open Bright Thecal Sac)"),
+                width="stretch",
+                key=f"{key_prefix}_healthy_ax",
+            )
+        st.subheader("5 × 5 Lumbar Level Report Card")
+        render_severity_matrix(diag)
+        return
+
+    _render_spotlight_fragment(study, diag, healthy_ref_study, default_finding_idx, key_prefix)
 
     # Complete Plain-Text Issue-by-Issue Breakdown
     st.subheader(f"📝 Plain-English Issue-by-Issue Breakdown ({len(diag.findings)} Detected Findings)")

@@ -1,7 +1,9 @@
 """ML-ready dataset curation, difficulty stratification, and patient-level splitting."""
 
 from src.preprocess.curate import (
+    COND_SHORT,
     CONDITIONS,
+    LEVEL_SHORT,
     LEVELS,
     SEVERITY_MAP,
     TARGET_COLUMNS,
@@ -10,7 +12,9 @@ from src.preprocess.curate import (
 )
 
 __all__ = [
+    "COND_SHORT",
     "CONDITIONS",
+    "LEVEL_SHORT",
     "LEVELS",
     "SEVERITY_MAP",
     "TARGET_COLUMNS",
