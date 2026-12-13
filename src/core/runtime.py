@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import platform
 import sys
@@ -30,7 +31,12 @@ class RuntimeInfo:
 
 def is_running_in_colab() -> bool:
     """Detect whether execution is inside a Google Colab runtime (browser or VS Code kernel)."""
-    return "google.colab" in sys.modules or "COLAB_GPU" in os.environ or "COLAB_RELEASE_TAG" in os.environ
+    return (
+        "google.colab" in sys.modules
+        or importlib.util.find_spec("google.colab") is not None
+        or "COLAB_GPU" in os.environ
+        or "COLAB_RELEASE_TAG" in os.environ
+    )
 
 
 def detect_runtime() -> RuntimeInfo:

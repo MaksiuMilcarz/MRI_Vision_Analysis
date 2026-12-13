@@ -359,11 +359,44 @@ def build_ml_cache(
     return summary
 
 
+def build_colab_code_zip(
+    repo_root: Path = Path("."),
+    out_zip: Path = Path("data/ml_cache/mri_analysis_code.zip"),
+) -> dict[str, Any]:
+    """Package only clean Python source (`src/` + `pyproject.toml`) for instant Colab upload."""
+    root = repo_root.resolve()
+    out_path = out_zip.resolve() if out_zip.is_absolute() else (root / out_zip)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    files: list[Path] = []
+    if (root / "pyproject.toml").is_file():
+        files.append(root / "pyproject.toml")
+    for p in sorted((root / "src").rglob("*.py")):
+        if "__pycache__" not in p.parts:
+            files.append(p)
+
+    with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for f in files:
+            rel = f.relative_to(root).as_posix()
+            zf.write(f, arcname=f"MRIanalysis/{rel}")
+
+    return {
+        "code_zip_path": str(out_path),
+        "n_files": len(files),
+        "size_kb": round(out_path.stat().st_size / 1024.0, 1),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build fast RAS-canonicalized ML cache from curated RSNA DICOMs.")
     parser.add_argument("--no-zip", action="store_true", help="Skip building Colab upload zip archive.")
+    parser.add_argument("--code-zip-only", action="store_true", help="Only package clean `src/` code zip for Colab.")
     args = parser.parse_args()
+    if args.code_zip_only:
+        print(json.dumps(build_colab_code_zip(), indent=2))
+        return
     res = build_ml_cache(make_colab_zip=not args.no_zip)
+    res["code_bundle"] = build_colab_code_zip()
     print(json.dumps(res, indent=2))
 
 
