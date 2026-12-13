@@ -99,9 +99,22 @@ def test_runtime_detector_and_colab_mock_notebook() -> None:
     assert rt.device in ("cuda", "mps", "cpu")
     assert rt.cpu_cores >= 1
 
-    for nb_name in ("colab_and_local_m4_training_setup.ipynb", "colab_baselines_training.ipynb"):
+    for nb_name in (
+        "colab_and_local_m4_training_setup.ipynb",
+        "colab_baselines_training.ipynb",
+        "colab_final_models_training.ipynb",
+    ):
         nb_path = REPO_ROOT / "notebooks" / nb_name
         assert nb_path.is_file()
         nb = nbformat.read(nb_path, as_version=4)
         nbformat.validate(nb)
         assert len(nb.cells) >= 6
+
+
+def test_3d_viewer_enables_slice_locked_landmarks_by_default() -> None:
+    from app.components.fast_3d_viewer import render_fast_3d_html
+
+    html = render_fast_3d_html({"study_id": "test", "sag": None, "axials": [], "landmarks": []})
+    assert "lmSliceOnly: true" in html
+    assert "function landmarkOnSlice(" in html
+    assert "function isLandmarkRelevant(" in html

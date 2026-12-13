@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import zipfile
 from pathlib import Path
 
 import numpy as np
 import torch
 
 from src.ml.datasets import LR_SWAP_PERM
-from src.ml.ledger import load_ledger, load_run_details, save_run_artifacts, sync_runs_from_directory
+from src.ml.ledger import (
+    load_ledger,
+    load_run_details,
+    save_run_artifacts,
+    sync_runs_from_directory,
+    sync_runs_from_zip_bytes,
+)
 from src.ml.metrics import (
     compute_rsna_metrics,
     dataframe_to_predictions,
@@ -75,12 +82,32 @@ def test_rsna_metrics_bootstrap_and_ledger_roundtrip(tmp_path: Path) -> None:
         experiments_dir=ext_exp,
     )
     local_exp = tmp_path / "local_exp"
-    imported = sync_runs_from_directory(ext_exp / "runs", local_exp)
-    assert imported == ["mock_run_a"]
+    # Sync from parent folder (2 levels above run_id), quoted path string, single run dir, and zip!
+    imported_parent = sync_runs_from_directory(f"'{ext_exp}'", local_exp)
+    assert imported_parent == ["mock_run_a"]
     lb = load_ledger(local_exp)
     assert len(lb) == 1
     det = load_run_details("mock_run_a", local_exp)
     assert det["exists"] and det["metrics"]["accuracy"] == 1.0
+
+    # Zip archive import (including macOS __MACOSX noise that must be ignored)
+    zip_path = tmp_path / "colab_runs_export.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        for f in (ext_exp / "runs").rglob("*"):
+            if f.is_file():
+                zf.write(f, arcname=f.relative_to(ext_exp).as_posix())
+        zf.writestr("__MACOSX/runs/mock_run_a/._metrics.json", "junk")
+
+    zip_exp = tmp_path / "zip_exp"
+    assert sync_runs_from_zip_bytes(zip_path.read_bytes(), zip_exp) == ["mock_run_a"]
+    assert sync_runs_from_directory(zip_path, tmp_path / "zip_path_exp") == ["mock_run_a"]
+
+    # Manual copy into experiments/runs/ must auto-reconcile on load_ledger()
+    manual_exp = tmp_path / "manual_exp"
+    (manual_exp / "runs" / "mock_run_a").mkdir(parents=True)
+    for fn in ("config.json", "metrics.json", "history.csv"):
+        (manual_exp / "runs" / "mock_run_a" / fn).write_bytes((ext_exp / "runs" / "mock_run_a" / fn).read_bytes())
+    assert len(load_ledger(manual_exp)) == 1
 
 
 def test_models_forward_and_masked_loss() -> None:

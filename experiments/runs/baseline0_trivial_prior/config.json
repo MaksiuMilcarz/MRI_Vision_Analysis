@@ -9,6 +9,6 @@
   "num_params_m": 0.0,
   "best_epoch": 1,
   "train_time_sec": 0.01,
-  "infer_ms_per_study": 0.0017,
+  "infer_ms_per_study": 0.0064,
   "notes": "Zero-complexity floor predicting per-target training-set class frequencies (Laplace smoothing=1.0)."
 }

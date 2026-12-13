@@ -16,7 +16,12 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from app.components.viewer_utils import DARK_PLOT_LAYOUT
-from src.ml.ledger import load_ledger, load_run_details, sync_runs_from_directory
+from src.ml.ledger import (
+    load_ledger,
+    load_run_details,
+    sync_runs_from_directory,
+    sync_runs_from_zip_bytes,
+)
 from src.preprocess.curate import COND_SHORT, CONDITIONS, LEVEL_SHORT, LEVELS
 
 st.set_page_config(page_title="Training Runs & Metrics", page_icon="📈", layout="wide")
@@ -30,19 +35,40 @@ EXP_DIR = _REPO_ROOT / "experiments"
 
 with st.sidebar:
     st.header("🔄 Sync Colab Drive Runs")
-    ext_path = st.text_input(
-        "External Runs Folder (optional)",
-        value="",
-        placeholder="/path/to/GoogleDrive/MRIanalysis_runs",
-        help="Point to synced Google Drive Colab run outputs to import them into experiments/LEDGER.jsonl.",
+    if "sync_notice" in st.session_state:
+        lvl, msg = st.session_state.pop("sync_notice")
+        getattr(st, lvl)(msg)
+
+    up_zip = st.file_uploader(
+        "Upload `colab_runs_export.zip`",
+        type=["zip"],
+        help="Drag & drop the exported Colab runs zip directly — no folder path needed!",
     )
-    if st.button("Sync External Runs", width="stretch") and ext_path.strip():
-        imported = sync_runs_from_directory(Path(ext_path.strip()).expanduser(), EXP_DIR)
+    if up_zip is not None and st.button("Import Uploaded Zip", width="stretch", type="primary"):
+        imported = sync_runs_from_zip_bytes(up_zip.getvalue(), EXP_DIR)
         if imported:
-            st.success(f"Synced {len(imported)} run(s): {', '.join(imported)}")
+            st.session_state["sync_notice"] = ("success", f"Imported {len(imported)} run(s): {', '.join(imported)}")
             st.rerun()
         else:
-            st.warning("No valid run folders (`config.json` + `metrics.json`) found at that path.")
+            st.warning("No valid runs (`config.json` + `metrics.json`) found inside that zip archive.")
+
+    default_ext = "downloads/colab_runs_export" if (_REPO_ROOT / "downloads/colab_runs_export").exists() else ""
+    ext_path = st.text_input(
+        "Or Folder / `.zip` Path",
+        value=default_ext,
+        placeholder="downloads/colab_runs_export or ~/Downloads/colab_runs_export.zip",
+        help="Accepts ANY nesting depth: `.zip`, parent folder, `runs/` folder, or single run folder.",
+    )
+    if st.button("Sync External Runs", width="stretch") and ext_path.strip():
+        imported = sync_runs_from_directory(ext_path.strip(), EXP_DIR, repo_root=_REPO_ROOT)
+        if imported:
+            st.session_state["sync_notice"] = ("success", f"Synced {len(imported)} run(s): {', '.join(imported)}")
+            st.rerun()
+        else:
+            st.warning(
+                f"No valid runs (`config.json` + `metrics.json`) found at `{ext_path.strip()}`. "
+                "Check the path or drag-drop `colab_runs_export.zip` above."
+            )
     st.divider()
 
 ledger = load_ledger(EXP_DIR)

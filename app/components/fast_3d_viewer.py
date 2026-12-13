@@ -152,6 +152,7 @@ def render_fast_3d_html(payload: dict[str, Any], plotly_js_url: str = "") -> str
       <button class="btn active" id="togSag">Sagittal (S)</button>
       <button class="btn active" id="togAx">Axial (A)</button>
       <button class="btn active" id="togLm">Landmarks (L)</button>
+      <button class="btn active" id="togLmSlice" title="Show only landmarks lying on the currently displayed Sagittal/Axial slice(s)">On Slice Only</button>
       <button class="btn active" id="togBox">Slab Wireframes</button>
       <button class="btn" id="btnCamReset">Reset View</button>
     </div>
@@ -270,7 +271,7 @@ const st = {{
   sagIdx: DATA.sag ? Math.floor(DATA.sag.num_slices / 2) : 0,
   axSlab: Math.floor((DATA.axials.length || 1) / 2),
   axIdx: 0,
-  vis: {{ sag: true, ax: true, lm: true, box: true }},
+  vis: {{ sag: true, ax: true, lm: true, lmSliceOnly: true, box: true }},
   opacity: 0.95,
   contrast: 1.10,
   brightness: 0.0,
@@ -420,6 +421,48 @@ function drawLines(mvp, coords, rgba) {{
   gl.drawArrays(gl.LINES, 0, coords.length / 3);
 }}
 
+// Exact 3D RAS plane-distance & in-plane FOV check for a landmark against a displayed slice
+function landmarkOnSlice(vol, slIdx, lm) {{
+  if (!vol) return false;
+  const A = vol.affine_ras;
+  const ox = A[0][0]*slIdx + A[0][3];
+  const oy = A[1][0]*slIdx + A[1][3];
+  const oz = A[2][0]*slIdx + A[2][3];
+
+  const vsx = A[0][0], vsy = A[1][0], vsz = A[2][0];
+  const sliceStepMm = Math.hypot(vsx, vsy, vsz) || 4.0;
+
+  const vrx = A[0][1], vry = A[1][1], vrz = A[2][1];
+  const vcx = A[0][2], vcy = A[1][2], vcz = A[2][2];
+  const lenR = Math.hypot(vrx, vry, vrz) || 1.0;
+  const lenC = Math.hypot(vcx, vcy, vcz) || 1.0;
+
+  // Unit plane normal n = normalize(v_r x v_c)
+  let nx = vry*vcz - vrz*vcy;
+  let ny = vrz*vcx - vrx*vcz;
+  let nz = vrx*vcy - vry*vcx;
+  const nLen = Math.hypot(nx, ny, nz) || 1.0;
+  nx /= nLen; ny /= nLen; nz /= nLen;
+
+  const dx = lm.x - ox, dy = lm.y - oy, dz = lm.z - oz;
+  const perpMm = Math.abs(dx*nx + dy*ny + dz*nz);
+  // Half-slice physical thickness tolerance (min 2.6 mm so Sag T1 foraminal dots match nearest Sag T2 slice)
+  const tolMm = Math.max(2.6, 0.55 * sliceStepMm);
+  if (perpMm > tolMm) return false;
+
+  // Verify point falls inside this slice's FOV (important for multi-stack oblique axial slabs!)
+  const rPx = (dx*(vrx/lenR) + dy*(vry/lenR) + dz*(vrz/lenR)) / lenR;
+  const cPx = (dx*(vcx/lenC) + dy*(vcy/lenC) + dz*(vcz/lenC)) / lenC;
+  return rPx >= -12 && rPx <= vol.rows + 12 && cPx >= -12 && cPx <= vol.cols + 12;
+}}
+
+function isLandmarkRelevant(lm) {{
+  if (!st.vis.lmSliceOnly) return true;
+  if (st.vis.sag && DATA.sag && landmarkOnSlice(DATA.sag, st.sagIdx, lm)) return true;
+  if (st.vis.ax && DATA.axials.length && landmarkOnSlice(DATA.axials[st.axSlab], st.axIdx, lm)) return true;
+  return false;
+}}
+
 let rafPending = false;
 function scheduleDraw() {{
   if (rafPending) return;
@@ -502,21 +545,36 @@ function drawScene() {{
     if (pr) {{ ov.fillStyle = col; ov.fillText(lbl, pr[0], pr[1]); }}
   }}
 
+  const sliceBtn = document.getElementById("togLmSlice");
+  if (sliceBtn) sliceBtn.style.opacity = st.vis.lm ? "1.0" : "0.45";
   if (st.vis.lm && DATA.landmarks.length) {{
     ov.font = `bold ${{10 * dpr}}px sans-serif`;
+    let shown = 0;
     for (const lm of DATA.landmarks) {{
+      if (!isLandmarkRelevant(lm)) continue;
       const pr = projectPt(mvp, [lm.x, lm.y, lm.z], w, h);
       if (!pr) continue;
+      shown++;
       ov.save();
+      // Subtle glow ring + crisp marker dot
       ov.fillStyle = lm.color;
       ov.strokeStyle = "#FFFFFF";
-      ov.lineWidth = 1.6 * dpr;
+      ov.lineWidth = 1.8 * dpr;
       ov.beginPath();
-      ov.arc(pr[0], pr[1], 5.5 * dpr, 0, Math.PI * 2);
+      ov.arc(pr[0], pr[1], 5.8 * dpr, 0, Math.PI * 2);
       ov.fill(); ov.stroke();
+      // Dark pill behind label so text stays sharp over bright CSF
+      const tw = ov.measureText(lm.label).width;
+      ov.fillStyle = "rgba(9, 13, 22, 0.78)";
+      ov.fillRect(pr[0] + 7 * dpr, pr[1] - 8 * dpr, tw + 6 * dpr, 14 * dpr);
       ov.fillStyle = "#F8FAFC";
-      ov.fillText(lm.label, pr[0] + 8 * dpr, pr[1] + 3 * dpr);
+      ov.fillText(lm.label, pr[0] + 10 * dpr, pr[1] + 3 * dpr);
       ov.restore();
+    }}
+    if (sliceBtn) {{
+      sliceBtn.textContent = st.vis.lmSliceOnly
+        ? `On Slice Only (${{shown}}/${{DATA.landmarks.length}})`
+        : `All 3D (${{shown}}/${{DATA.landmarks.length}})`;
     }}
   }}
 }}
@@ -590,7 +648,10 @@ function init() {{
     warmVolume(DATA.sag, "sag");
   }}
   if (DATA.axials.length) warmVolume(DATA.axials[st.axSlab], "ax_" + st.axSlab);
-  if (!DATA.landmarks.length) document.getElementById("togLm").style.display = "none";
+  if (!DATA.landmarks.length) {{
+    document.getElementById("togLm").style.display = "none";
+    document.getElementById("togLmSlice").style.display = "none";
+  }}
 
   document.getElementById("sagSl").addEventListener("input", (e) => {{ st.sagIdx = parseInt(e.target.value, 10); updateUI(); }});
   document.getElementById("axSl").addEventListener("input", (e) => {{ st.axIdx = parseInt(e.target.value, 10); updateUI(); }});
@@ -611,6 +672,7 @@ function init() {{
   document.getElementById("togSag").onclick = () => toggleLayer("sag", "togSag");
   document.getElementById("togAx").onclick = () => toggleLayer("ax", "togAx");
   document.getElementById("togLm").onclick = () => toggleLayer("lm", "togLm");
+  document.getElementById("togLmSlice").onclick = () => toggleLayer("lmSliceOnly", "togLmSlice");
   document.getElementById("togBox").onclick = () => toggleLayer("box", "togBox");
   document.getElementById("btnCamReset").onclick = () => {{
     st.cam = {{ yaw: 0.72, pitch: 0.34, dist: radius * 2.5, panX: 0, panY: 0, panZ: 0 }};

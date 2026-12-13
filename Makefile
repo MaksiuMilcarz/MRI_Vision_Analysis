@@ -2,7 +2,7 @@ PYTHON := .venv/bin/python
 PYTEST := .venv/bin/pytest
 STREAMLIT := .venv/bin/streamlit
 
-.PHONY: smoke test lint eda curate cases cache colab-code baseline0 app clean-cache
+.PHONY: smoke test lint eda curate cases cache cache-v2 colab-code baseline0 app clean-cache
 
 smoke:
 	$(PYTEST) tests/test_dicom_invariants.py -q
@@ -24,6 +24,9 @@ cases:
 
 cache:
 	$(PYTHON) -m src.ml.build_cache
+
+cache-v2:
+	$(PYTHON) -m src.ml.build_cache_v2
 
 colab-code:
 	$(PYTHON) -m src.ml.build_cache --code-zip-only
