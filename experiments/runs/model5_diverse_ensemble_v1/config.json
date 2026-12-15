@@ -1,0 +1,33 @@
+{
+  "run_id": "model5_diverse_ensemble_v1",
+  "model_family": "5_diverse_ensemble",
+  "arch": "model3_rsna_2stage_convnext_small_v1+model4_foundation_dinov2_base_v1+model4b_foundation_eva02_small_v1+baseline2_convnext_tiny_v1",
+  "stage": "ensemble",
+  "split_eval": "val",
+  "device": "cpu",
+  "accelerator_name": "5-Fold OOF Ensemble",
+  "num_params_m": 198.486,
+  "best_epoch": 1,
+  "train_time_sec": 0.1,
+  "infer_ms_per_study": 175.84,
+  "member_runs": [
+    "model3_rsna_2stage_convnext_small_v1",
+    "model4_foundation_dinov2_base_v1",
+    "model4b_foundation_eva02_small_v1",
+    "baseline2_convnext_tiny_v1"
+  ],
+  "oof_mean_weights": {
+    "model3_rsna_2stage_convnext_small_v1": 0.305,
+    "model4_foundation_dinov2_base_v1": 0.4198,
+    "model4b_foundation_eva02_small_v1": 0.2606,
+    "baseline2_convnext_tiny_v1": 0.0147
+  },
+  "bootstrap_vs_best_member": {
+    "best_member": "model4_foundation_dinov2_base_v1",
+    "mean_delta": -0.00787,
+    "ci95_low": -0.01567,
+    "ci95_high": -0.00035,
+    "prob_b_better": 0.982
+  },
+  "notes": "5-fold OOF diverse ensemble: {'model3_rsna_2stage_convnext_small_v1': 0.305, 'model4_foundation_dinov2_base_v1': 0.4198, 'model4b_foundation_eva02_small_v1': 0.2606, 'baseline2_convnext_tiny_v1': 0.0147}"
+}

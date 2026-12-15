@@ -1,0 +1,1 @@
+1. inspect (icluding 3D) -> classify (using various models and show which gives which output, allow inspecting results of both) -> inspect classifiied and annotated data. (get one medium example from test data for this). Make it another tab for analysing new patient data.

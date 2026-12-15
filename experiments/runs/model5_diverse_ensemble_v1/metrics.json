@@ -1,0 +1,625 @@
+{
+  "n_studies": 120,
+  "rsna_weighted_log_loss": 0.591,
+  "plain_log_loss": 0.50192,
+  "accuracy": 0.7695,
+  "macro_f1": 0.6553,
+  "weighted_f1": 0.7799,
+  "normal_recall": 0.8429,
+  "moderate_recall": 0.5378,
+  "severe_recall": 0.6838,
+  "normal_precision": 0.9202,
+  "moderate_precision": 0.4596,
+  "severe_precision": 0.5195,
+  "normal_f1": 0.8799,
+  "moderate_f1": 0.4956,
+  "severe_f1": 0.5904,
+  "ece": 0.0226,
+  "confusion_matrix": [
+    [
+      1798,
+      305,
+      30
+    ],
+    [
+      139,
+      313,
+      130
+    ],
+    [
+      17,
+      63,
+      173
+    ]
+  ],
+  "calibration_bins": [
+    {
+      "bin_mid": 0.05,
+      "avg_conf": 0.0,
+      "avg_acc": 0.0,
+      "count": 0
+    },
+    {
+      "bin_mid": 0.15,
+      "avg_conf": 0.0,
+      "avg_acc": 0.0,
+      "count": 0
+    },
+    {
+      "bin_mid": 0.25,
+      "avg_conf": 0.0,
+      "avg_acc": 0.0,
+      "count": 0
+    },
+    {
+      "bin_mid": 0.35,
+      "avg_conf": 0.3866,
+      "avg_acc": 0.3333,
+      "count": 6
+    },
+    {
+      "bin_mid": 0.45,
+      "avg_conf": 0.4702,
+      "avg_acc": 0.4342,
+      "count": 228
+    },
+    {
+      "bin_mid": 0.55,
+      "avg_conf": 0.5513,
+      "avg_acc": 0.5356,
+      "count": 547
+    },
+    {
+      "bin_mid": 0.65,
+      "avg_conf": 0.6434,
+      "avg_acc": 0.5605,
+      "count": 380
+    },
+    {
+      "bin_mid": 0.75,
+      "avg_conf": 0.7476,
+      "avg_acc": 0.7667,
+      "count": 210
+    },
+    {
+      "bin_mid": 0.85,
+      "avg_conf": 0.8548,
+      "avg_acc": 0.8491,
+      "count": 338
+    },
+    {
+      "bin_mid": 0.95,
+      "avg_conf": 0.9663,
+      "avg_acc": 0.9762,
+      "count": 1259
+    }
+  ],
+  "per_condition": {
+    "spinal_canal_stenosis": {
+      "accuracy": 0.8783,
+      "macro_f1": 0.647,
+      "severe_recall": 0.7111,
+      "moderate_recall": 0.2857,
+      "weighted_log_loss": 0.4705
+    },
+    "left_neural_foraminal_narrowing": {
+      "accuracy": 0.7517,
+      "macro_f1": 0.6283,
+      "severe_recall": 0.5758,
+      "moderate_recall": 0.549,
+      "weighted_log_loss": 0.6133
+    },
+    "right_neural_foraminal_narrowing": {
+      "accuracy": 0.7833,
+      "macro_f1": 0.6525,
+      "severe_recall": 0.6111,
+      "moderate_recall": 0.5938,
+      "weighted_log_loss": 0.6224
+    },
+    "left_subarticular_stenosis": {
+      "accuracy": 0.7015,
+      "macro_f1": 0.6191,
+      "severe_recall": 0.6667,
+      "moderate_recall": 0.5536,
+      "weighted_log_loss": 0.6919
+    },
+    "right_subarticular_stenosis": {
+      "accuracy": 0.7299,
+      "macro_f1": 0.6662,
+      "severe_recall": 0.7761,
+      "moderate_recall": 0.5794,
+      "weighted_log_loss": 0.6197
+    }
+  },
+  "per_level": {
+    "l1_l2": {
+      "accuracy": 0.9038,
+      "macro_f1": 0.4836,
+      "severe_recall": 0.1667,
+      "weighted_log_loss": 0.3383
+    },
+    "l2_l3": {
+      "accuracy": 0.8034,
+      "macro_f1": 0.5922,
+      "severe_recall": 0.6071,
+      "weighted_log_loss": 0.5795
+    },
+    "l3_l4": {
+      "accuracy": 0.7475,
+      "macro_f1": 0.6553,
+      "severe_recall": 0.6889,
+      "weighted_log_loss": 0.6465
+    },
+    "l4_l5": {
+      "accuracy": 0.7217,
+      "macro_f1": 0.7113,
+      "severe_recall": 0.7685,
+      "weighted_log_loss": 0.6142
+    },
+    "l5_s1": {
+      "accuracy": 0.6756,
+      "macro_f1": 0.5789,
+      "severe_recall": 0.6667,
+      "weighted_log_loss": 0.7708
+    }
+  },
+  "per_target": [
+    {
+      "target": "spinal_canal_stenosis_l1_l2",
+      "condition": "spinal_canal_stenosis",
+      "level": "l1_l2",
+      "n_valid": 120,
+      "n_severe": 4,
+      "accuracy": 0.9333,
+      "macro_f1": 0.6146,
+      "severe_recall": 0.25,
+      "weighted_log_loss": 0.3637
+    },
+    {
+      "target": "spinal_canal_stenosis_l2_l3",
+      "condition": "spinal_canal_stenosis",
+      "level": "l2_l3",
+      "n_valid": 120,
+      "n_severe": 5,
+      "accuracy": 0.8333,
+      "macro_f1": 0.513,
+      "severe_recall": 0.6,
+      "weighted_log_loss": 0.654
+    },
+    {
+      "target": "spinal_canal_stenosis_l3_l4",
+      "condition": "spinal_canal_stenosis",
+      "level": "l3_l4",
+      "n_valid": 120,
+      "n_severe": 9,
+      "accuracy": 0.85,
+      "macro_f1": 0.6745,
+      "severe_recall": 0.7778,
+      "weighted_log_loss": 0.5507
+    },
+    {
+      "target": "spinal_canal_stenosis_l4_l5",
+      "condition": "spinal_canal_stenosis",
+      "level": "l4_l5",
+      "n_valid": 120,
+      "n_severe": 24,
+      "accuracy": 0.85,
+      "macro_f1": 0.658,
+      "severe_recall": 0.875,
+      "weighted_log_loss": 0.3777
+    },
+    {
+      "target": "spinal_canal_stenosis_l5_s1",
+      "condition": "spinal_canal_stenosis",
+      "level": "l5_s1",
+      "n_valid": 120,
+      "n_severe": 3,
+      "accuracy": 0.925,
+      "macro_f1": 0.3203,
+      "severe_recall": 0.0,
+      "weighted_log_loss": 0.4156
+    },
+    {
+      "target": "left_neural_foraminal_narrowing_l1_l2",
+      "condition": "left_neural_foraminal_narrowing",
+      "level": "l1_l2",
+      "n_valid": 120,
+      "n_severe": 0,
+      "accuracy": 0.9083,
+      "macro_f1": 0.3685,
+      "severe_recall": null,
+      "weighted_log_loss": 0.288
+    },
+    {
+      "target": "left_neural_foraminal_narrowing_l2_l3",
+      "condition": "left_neural_foraminal_narrowing",
+      "level": "l2_l3",
+      "n_valid": 120,
+      "n_severe": 1,
+      "accuracy": 0.8583,
+      "macro_f1": 0.8392,
+      "severe_recall": 1.0,
+      "weighted_log_loss": 0.4269
+    },
+    {
+      "target": "left_neural_foraminal_narrowing_l3_l4",
+      "condition": "left_neural_foraminal_narrowing",
+      "level": "l3_l4",
+      "n_valid": 120,
+      "n_severe": 3,
+      "accuracy": 0.7333,
+      "macro_f1": 0.5705,
+      "severe_recall": 0.3333,
+      "weighted_log_loss": 0.6403
+    },
+    {
+      "target": "left_neural_foraminal_narrowing_l4_l5",
+      "condition": "left_neural_foraminal_narrowing",
+      "level": "l4_l5",
+      "n_valid": 120,
+      "n_severe": 16,
+      "accuracy": 0.675,
+      "macro_f1": 0.6267,
+      "severe_recall": 0.4375,
+      "weighted_log_loss": 0.7696
+    },
+    {
+      "target": "left_neural_foraminal_narrowing_l5_s1",
+      "condition": "left_neural_foraminal_narrowing",
+      "level": "l5_s1",
+      "n_valid": 120,
+      "n_severe": 13,
+      "accuracy": 0.5833,
+      "macro_f1": 0.5368,
+      "severe_recall": 0.7692,
+      "weighted_log_loss": 0.7704
+    },
+    {
+      "target": "right_neural_foraminal_narrowing_l1_l2",
+      "condition": "right_neural_foraminal_narrowing",
+      "level": "l1_l2",
+      "n_valid": 120,
+      "n_severe": 1,
+      "accuracy": 0.9667,
+      "macro_f1": 0.4957,
+      "severe_recall": 0.0,
+      "weighted_log_loss": 0.1839
+    },
+    {
+      "target": "right_neural_foraminal_narrowing_l2_l3",
+      "condition": "right_neural_foraminal_narrowing",
+      "level": "l2_l3",
+      "n_valid": 120,
+      "n_severe": 1,
+      "accuracy": 0.8917,
+      "macro_f1": 0.819,
+      "severe_recall": 1.0,
+      "weighted_log_loss": 0.3744
+    },
+    {
+      "target": "right_neural_foraminal_narrowing_l3_l4",
+      "condition": "right_neural_foraminal_narrowing",
+      "level": "l3_l4",
+      "n_valid": 120,
+      "n_severe": 5,
+      "accuracy": 0.7667,
+      "macro_f1": 0.5573,
+      "severe_recall": 0.2,
+      "weighted_log_loss": 0.7162
+    },
+    {
+      "target": "right_neural_foraminal_narrowing_l4_l5",
+      "condition": "right_neural_foraminal_narrowing",
+      "level": "l4_l5",
+      "n_valid": 120,
+      "n_severe": 13,
+      "accuracy": 0.6667,
+      "macro_f1": 0.6237,
+      "severe_recall": 0.5385,
+      "weighted_log_loss": 0.7786
+    },
+    {
+      "target": "right_neural_foraminal_narrowing_l5_s1",
+      "condition": "right_neural_foraminal_narrowing",
+      "level": "l5_s1",
+      "n_valid": 120,
+      "n_severe": 16,
+      "accuracy": 0.625,
+      "macro_f1": 0.5986,
+      "severe_recall": 0.8125,
+      "weighted_log_loss": 0.83
+    },
+    {
+      "target": "left_subarticular_stenosis_l1_l2",
+      "condition": "left_subarticular_stenosis",
+      "level": "l1_l2",
+      "n_valid": 111,
+      "n_severe": 6,
+      "accuracy": 0.8378,
+      "macro_f1": 0.4222,
+      "severe_recall": 0.1667,
+      "weighted_log_loss": 0.4813
+    },
+    {
+      "target": "left_subarticular_stenosis_l2_l3",
+      "condition": "left_subarticular_stenosis",
+      "level": "l2_l3",
+      "n_valid": 115,
+      "n_severe": 13,
+      "accuracy": 0.6957,
+      "macro_f1": 0.5292,
+      "severe_recall": 0.4615,
+      "weighted_log_loss": 0.7886
+    },
+    {
+      "target": "left_subarticular_stenosis_l3_l4",
+      "condition": "left_subarticular_stenosis",
+      "level": "l3_l4",
+      "n_valid": 119,
+      "n_severe": 13,
+      "accuracy": 0.6807,
+      "macro_f1": 0.6107,
+      "severe_recall": 0.6923,
+      "weighted_log_loss": 0.7245
+    },
+    {
+      "target": "left_subarticular_stenosis_l4_l5",
+      "condition": "left_subarticular_stenosis",
+      "level": "l4_l5",
+      "n_valid": 120,
+      "n_severe": 29,
+      "accuracy": 0.6833,
+      "macro_f1": 0.6912,
+      "severe_recall": 0.8276,
+      "weighted_log_loss": 0.6053
+    },
+    {
+      "target": "left_subarticular_stenosis_l5_s1",
+      "condition": "left_subarticular_stenosis",
+      "level": "l5_s1",
+      "n_valid": 118,
+      "n_severe": 11,
+      "accuracy": 0.6186,
+      "macro_f1": 0.5554,
+      "severe_recall": 0.7273,
+      "weighted_log_loss": 0.8379
+    },
+    {
+      "target": "right_subarticular_stenosis_l1_l2",
+      "condition": "right_subarticular_stenosis",
+      "level": "l1_l2",
+      "n_valid": 111,
+      "n_severe": 1,
+      "accuracy": 0.8649,
+      "macro_f1": 0.4184,
+      "severe_recall": 0.0,
+      "weighted_log_loss": 0.3671
+    },
+    {
+      "target": "right_subarticular_stenosis_l2_l3",
+      "condition": "right_subarticular_stenosis",
+      "level": "l2_l3",
+      "n_valid": 115,
+      "n_severe": 8,
+      "accuracy": 0.7304,
+      "macro_f1": 0.5662,
+      "severe_recall": 0.75,
+      "weighted_log_loss": 0.5989
+    },
+    {
+      "target": "right_subarticular_stenosis_l3_l4",
+      "condition": "right_subarticular_stenosis",
+      "level": "l3_l4",
+      "n_valid": 119,
+      "n_severe": 15,
+      "accuracy": 0.7059,
+      "macro_f1": 0.6886,
+      "severe_recall": 0.8667,
+      "weighted_log_loss": 0.5986
+    },
+    {
+      "target": "right_subarticular_stenosis_l4_l5",
+      "condition": "right_subarticular_stenosis",
+      "level": "l4_l5",
+      "n_valid": 120,
+      "n_severe": 26,
+      "accuracy": 0.7333,
+      "macro_f1": 0.7451,
+      "severe_recall": 0.9231,
+      "weighted_log_loss": 0.5501
+    },
+    {
+      "target": "right_subarticular_stenosis_l5_s1",
+      "condition": "right_subarticular_stenosis",
+      "level": "l5_s1",
+      "n_valid": 120,
+      "n_severe": 17,
+      "accuracy": 0.625,
+      "macro_f1": 0.5606,
+      "severe_recall": 0.5294,
+      "weighted_log_loss": 0.8864
+    }
+  ],
+  "worst_studies": [
+    {
+      "study_id": "1106510276",
+      "weighted_log_loss": 1.8816,
+      "n_severe_true": 7,
+      "n_severe_missed": 7,
+      "worst_target": "spinal_canal_stenosis_l2_l3",
+      "worst_true_class": 2,
+      "worst_pred_class": 0
+    },
+    {
+      "study_id": "3906279426",
+      "weighted_log_loss": 1.1603,
+      "n_severe_true": 1,
+      "n_severe_missed": 1,
+      "worst_target": "right_subarticular_stenosis_l5_s1",
+      "worst_true_class": 2,
+      "worst_pred_class": 0
+    },
+    {
+      "study_id": "3201694970",
+      "weighted_log_loss": 1.1046,
+      "n_severe_true": 4,
+      "n_severe_missed": 4,
+      "worst_target": "left_subarticular_stenosis_l1_l2",
+      "worst_true_class": 2,
+      "worst_pred_class": 1
+    },
+    {
+      "study_id": "1845195769",
+      "weighted_log_loss": 1.0697,
+      "n_severe_true": 7,
+      "n_severe_missed": 5,
+      "worst_target": "spinal_canal_stenosis_l2_l3",
+      "worst_true_class": 2,
+      "worst_pred_class": 0
+    },
+    {
+      "study_id": "3674684193",
+      "weighted_log_loss": 1.069,
+      "n_severe_true": 1,
+      "n_severe_missed": 1,
+      "worst_target": "left_subarticular_stenosis_l5_s1",
+      "worst_true_class": 2,
+      "worst_pred_class": 0
+    },
+    {
+      "study_id": "4055006120",
+      "weighted_log_loss": 1.0472,
+      "n_severe_true": 6,
+      "n_severe_missed": 3,
+      "worst_target": "right_neural_foraminal_narrowing_l3_l4",
+      "worst_true_class": 2,
+      "worst_pred_class": 1
+    },
+    {
+      "study_id": "2752687885",
+      "weighted_log_loss": 1.0112,
+      "n_severe_true": 6,
+      "n_severe_missed": 4,
+      "worst_target": "right_neural_foraminal_narrowing_l3_l4",
+      "worst_true_class": 2,
+      "worst_pred_class": 1
+    },
+    {
+      "study_id": "1314603564",
+      "weighted_log_loss": 1.006,
+      "n_severe_true": 8,
+      "n_severe_missed": 3,
+      "worst_target": "right_subarticular_stenosis_l5_s1",
+      "worst_true_class": 2,
+      "worst_pred_class": 1
+    },
+    {
+      "study_id": "2746735779",
+      "weighted_log_loss": 0.9912,
+      "n_severe_true": 3,
+      "n_severe_missed": 1,
+      "worst_target": "spinal_canal_stenosis_l5_s1",
+      "worst_true_class": 2,
+      "worst_pred_class": 0
+    },
+    {
+      "study_id": "409514453",
+      "weighted_log_loss": 0.9778,
+      "n_severe_true": 1,
+      "n_severe_missed": 1,
+      "worst_target": "right_subarticular_stenosis_l4_l5",
+      "worst_true_class": 2,
+      "worst_pred_class": 1
+    },
+    {
+      "study_id": "938755807",
+      "weighted_log_loss": 0.9462,
+      "n_severe_true": 3,
+      "n_severe_missed": 3,
+      "worst_target": "right_subarticular_stenosis_l3_l4",
+      "worst_true_class": 2,
+      "worst_pred_class": 1
+    },
+    {
+      "study_id": "937772835",
+      "weighted_log_loss": 0.9201,
+      "n_severe_true": 1,
+      "n_severe_missed": 0,
+      "worst_target": "right_subarticular_stenosis_l4_l5",
+      "worst_true_class": 1,
+      "worst_pred_class": 2
+    },
+    {
+      "study_id": "934686772",
+      "weighted_log_loss": 0.8995,
+      "n_severe_true": 1,
+      "n_severe_missed": 1,
+      "worst_target": "left_neural_foraminal_narrowing_l4_l5",
+      "worst_true_class": 2,
+      "worst_pred_class": 1
+    },
+    {
+      "study_id": "783021102",
+      "weighted_log_loss": 0.8876,
+      "n_severe_true": 5,
+      "n_severe_missed": 1,
+      "worst_target": "right_subarticular_stenosis_l4_l5",
+      "worst_true_class": 1,
+      "worst_pred_class": 2
+    },
+    {
+      "study_id": "1531171418",
+      "weighted_log_loss": 0.8713,
+      "n_severe_true": 1,
+      "n_severe_missed": 1,
+      "worst_target": "left_subarticular_stenosis_l2_l3",
+      "worst_true_class": 2,
+      "worst_pred_class": 0
+    },
+    {
+      "study_id": "4189246764",
+      "weighted_log_loss": 0.869,
+      "n_severe_true": 0,
+      "n_severe_missed": 0,
+      "worst_target": "right_subarticular_stenosis_l2_l3",
+      "worst_true_class": 1,
+      "worst_pred_class": 0
+    },
+    {
+      "study_id": "2621581337",
+      "weighted_log_loss": 0.8666,
+      "n_severe_true": 3,
+      "n_severe_missed": 1,
+      "worst_target": "spinal_canal_stenosis_l5_s1",
+      "worst_true_class": 2,
+      "worst_pred_class": 0
+    },
+    {
+      "study_id": "2966328820",
+      "weighted_log_loss": 0.8537,
+      "n_severe_true": 1,
+      "n_severe_missed": 1,
+      "worst_target": "left_neural_foraminal_narrowing_l4_l5",
+      "worst_true_class": 2,
+      "worst_pred_class": 1
+    },
+    {
+      "study_id": "1871675162",
+      "weighted_log_loss": 0.844,
+      "n_severe_true": 7,
+      "n_severe_missed": 3,
+      "worst_target": "left_subarticular_stenosis_l1_l2",
+      "worst_true_class": 2,
+      "worst_pred_class": 1
+    },
+    {
+      "study_id": "391103067",
+      "weighted_log_loss": 0.8258,
+      "n_severe_true": 2,
+      "n_severe_missed": 0,
+      "worst_target": "left_neural_foraminal_narrowing_l2_l3",
+      "worst_true_class": 1,
+      "worst_pred_class": 0
+    }
+  ]
+}
